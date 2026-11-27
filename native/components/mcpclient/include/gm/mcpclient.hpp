@@ -51,6 +51,7 @@ public:
     void wait_ready_for(std::chrono::milliseconds budget) const;
     void release_leases(const std::string& reason, bool run_end);
     bool serves(std::string_view name) const;
+    json::Value health() const;
 
 private:
     struct Impl;

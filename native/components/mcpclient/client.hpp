@@ -25,7 +25,7 @@ public:
 
     std::optional<std::string> connect(bool again);
     const ServerSpec& spec() const;
-    const std::vector<json::Value>& tools() const { return tools_; }
+    std::vector<json::Value> tools() const;
     json::Value call_tool(const std::string& tool, const json::Value& args);
     void preload_tools(std::vector<json::Value> tools);
     bool preloaded() const { return preloaded_; }
@@ -36,6 +36,7 @@ private:
     std::shared_ptr<Core> core_;
     std::mutex start_mutex_;
     std::shared_mutex use_;
+    mutable std::mutex tools_mutex_;
     std::vector<json::Value> tools_;
     bool preloaded_ = false;
 };

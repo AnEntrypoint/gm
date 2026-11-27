@@ -45,6 +45,7 @@ struct ServerOptions {
     std::function<json::Value()> job_snapshot;
     std::function<void(const std::string& reason)> close_jobs;
     std::function<void(const std::string& reason, bool run_end)> release_leases;
+    std::function<json::Value()> mcp_health;
     std::function<void()> flush_job_events;
     std::shared_ptr<std::function<std::optional<std::string>(const std::string& uri)>> serve_skill_hook;
 };

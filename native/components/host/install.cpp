@@ -227,7 +227,25 @@ std::optional<std::string> link_playwriter_command(const fs::path& dir) {
 #endif
 }
 
-std::optional<std::string> install_playwriter(const fs::path& root) {
+std::optional<std::string> playwriter_launch_probe(const fs::path& dir, const std::string& what, const std::vector<std::string>& argv) {
+    const auto outcome = proc::run(argv, dir, {}, 60000);
+    const bool unresolved = outcome.err.find("Cannot find module") != std::string::npos || outcome.err.find("Cannot find package") != std::string::npos ||
+                            outcome.err.find("ERR_MODULE_NOT_FOUND") != std::string::npos;
+    if (outcome.started && !outcome.timed_out && outcome.exit_code == 0 && !unresolved) return std::nullopt;
+    const std::string detail = outcome.timed_out ? std::string("timed out") : !outcome.started ? "could not start " + argv.front() : outcome.err.empty() ? outcome.out : outcome.err;
+    return "playwriter launch check: " + what + " did not start with stdin closed and exit 0: " + detail.substr(0, 400);
+}
+
+std::optional<std::string> check_playwriter_launch(const fs::path& dir) {
+    const std::string server = (dir / "node_modules" / "playwriter" / "bin.js").string();
+    const std::string launcher = (dir / "bin" / "playwriter-project").string();
+    if (auto error = playwriter_launch_probe(dir, "the playwriter server", {"node", server})) return error;
+    if (auto error = playwriter_launch_probe(dir, "the launcher", {"node", launcher})) return error;
+    std::cout << "playwriter launch check passed in " << dir.string() << ": the server and the launcher start with stdin closed and exit 0\n";
+    return std::nullopt;
+}
+
+std::optional<std::string> install_playwriter_files(const fs::path& root) {
     const fs::path dir = root / "pw";
     const fs::path pin_file = dir / "gm-pin";
     std::ifstream known(pin_file);
@@ -287,6 +305,11 @@ std::optional<std::string> install_playwriter(const fs::path& root) {
     }
     std::cout << "installed playwriter " << kPlaywriterPin << " at " << dir.string() << " in " << (wall_ms() - began) << " ms; longest step: " << longest << " (" << wall[longest] << " ms)\n";
     return std::nullopt;
+}
+
+std::optional<std::string> install_playwriter(const fs::path& root) {
+    if (auto error = install_playwriter_files(root)) return error;
+    return check_playwriter_launch(root / "pw");
 }
 
 std::map<std::string, std::string> tree_marks(const fs::path& root) {

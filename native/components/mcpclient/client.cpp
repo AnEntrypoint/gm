@@ -361,6 +361,7 @@ std::optional<std::string> StdioClient::connect(bool again) {
         std::vector<json::Value> tools;
         const std::optional<std::string> problem = session ? handshake(core_, session, again, tools) : std::optional<std::string>(error);
         if (!problem) {
+            std::lock_guard lock(tools_mutex_);
             tools_ = std::move(tools);
             return std::nullopt;
         }
@@ -389,8 +390,16 @@ std::optional<std::string> StdioClient::connect(bool again) {
     }
 }
 
+std::vector<json::Value> StdioClient::tools() const {
+    std::lock_guard lock(tools_mutex_);
+    return tools_;
+}
+
 void StdioClient::preload_tools(std::vector<json::Value> tools) {
-    tools_ = std::move(tools);
+    {
+        std::lock_guard lock(tools_mutex_);
+        tools_ = std::move(tools);
+    }
     preloaded_ = true;
 }
 

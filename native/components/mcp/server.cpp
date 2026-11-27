@@ -659,6 +659,7 @@ struct Server::State {
         std::string run_id;
         SentFeed sent_feed;
         std::map<std::string, std::string> sent_fields;
+        bool mcp_down_reported = false;
         CheckTally checks;
         std::shared_ptr<RunLog> log;
         std::uint64_t count = 0;
@@ -2133,9 +2134,12 @@ struct Server::State {
         return out.set("output", js_prefix(text, kOutputPage)).set("next", length > kOutputPage ? number_of(kOutputPage) : Value(nullptr));
     }
 
+    Value mcp_health() const { return options.mcp_health ? options.mcp_health() : array(); }
+
     bool nothing_changed_since_reply() {
         static const std::set<std::string> kOwnCallKinds = {"action", "result", "code-call", "code-load", "context-reply", "generation", "body-console", "refusal", "skill-loaded", "rules-cleared", "tools"};
         if (!s().run_started || s().recovery || !s().rules_open.empty() || has_pending(s().run_dir)) return false;
+        if (s().mcp_down_reported || !mcp_health().as_array().empty()) return false;
         if (read_rules() != s().rules_baseline) return false;
         if (s().own_base != s().notice_seq) {
             s().own_base = s().notice_seq;
@@ -2469,6 +2473,11 @@ struct Server::State {
                 Value reply = context(s().steps, compact_children, wait_ms > 0);
                 clear_rule(kStepStartRule);
                 reply.set("tabs", browser_tabs_text());
+                const Value down = mcp_health();
+                if (!down.as_array().empty() || s().mcp_down_reported) {
+                    reply.set("mcpServers", down);
+                    s().mcp_down_reported = !down.as_array().empty();
+                }
                 reply = changed_fields_only(std::move(reply), full);
                 append("context-reply", object().set("step", number_of(s().steps)).set("text", json::dump(reply)));
                 return reply;

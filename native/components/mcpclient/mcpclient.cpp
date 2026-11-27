@@ -87,6 +87,26 @@ struct Route {
 
 namespace {
 
+constexpr std::uint64_t RETRY_FIRST_MS = 2000;
+constexpr std::uint64_t RETRY_CAP_MS = 60000;
+
+struct Health {
+    std::string error;
+    std::uint64_t attempts = 0;
+    std::chrono::steady_clock::time_point next_attempt;
+};
+
+std::chrono::milliseconds retry_delay(std::uint64_t attempts) {
+    std::uint64_t delay = RETRY_FIRST_MS;
+    for (std::uint64_t step = 1; step < attempts && delay < RETRY_CAP_MS; ++step) delay *= 2;
+    return std::chrono::milliseconds(std::min(delay, RETRY_CAP_MS));
+}
+
+std::int64_t remaining_ms(const Health& entry) {
+    const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(entry.next_attempt - std::chrono::steady_clock::now()).count();
+    return std::max<std::int64_t>(0, left);
+}
+
 std::optional<std::vector<json::Value>> read_tool_cache(const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary);
     if (!in) return std::nullopt;
@@ -130,25 +150,73 @@ struct McpVerbs::Impl {
     std::map<std::string, Route, std::less<>> routes;
     std::set<std::string> announced_skips;
     std::filesystem::path tool_cache;
+    std::map<std::string, Health, std::less<>> health;
+    std::vector<std::thread> retriers;
+    std::condition_variable wake;
+    std::mutex rebuild_mutex;
+    bool stopping = false;
 
     void announce(std::string_view kind, json::Value fields) const {
         if (emit) emit(kind, std::move(fields));
     }
 
     void start_all() {
+        std::vector<std::optional<std::string>> results(clients.size());
         std::vector<std::thread> connects;
-        for (const std::unique_ptr<StdioClient>& client : clients) {
-            if (client->preloaded()) continue;
-            connects.emplace_back([c = client.get()] { c->connect(false); });
+        for (std::size_t i = 0; i < clients.size(); ++i) {
+            if (clients[i]->preloaded()) continue;
+            connects.emplace_back([c = clients[i].get(), &result = results[i]] { result = c->connect(false); });
         }
         for (std::thread& connect : connects) connect.join();
         cache_discovered();
         build_routes();
+        std::vector<StdioClient*> failed;
         {
             std::lock_guard lock(mutex);
             ready = true;
+            for (std::size_t i = 0; i < clients.size(); ++i) {
+                if (!results[i]) continue;
+                health[clients[i]->spec().name] = Health{*results[i], 1, std::chrono::steady_clock::now() + retry_delay(1)};
+                failed.push_back(clients[i].get());
+            }
         }
         ready_changed.notify_all();
+        for (StdioClient* client : failed) retriers.emplace_back([this, client] { retry(client); });
+    }
+
+    void retry(StdioClient* client) {
+        const std::string name = client->spec().name;
+        for (;;) {
+            {
+                std::unique_lock lock(mutex);
+                const auto due = health.at(name).next_attempt;
+                if (wake.wait_until(lock, due, [this] { return stopping; })) return;
+            }
+            const std::optional<std::string> error = client->connect(false);
+            if (!error) {
+                {
+                    std::lock_guard lock(mutex);
+                    health.erase(name);
+                }
+                cache_discovered();
+                build_routes();
+                return;
+            }
+            std::lock_guard lock(mutex);
+            Health& entry = health.at(name);
+            entry.error = *error;
+            entry.attempts += 1;
+            entry.next_attempt = std::chrono::steady_clock::now() + retry_delay(entry.attempts);
+        }
+    }
+
+    std::optional<std::string> down_reason(std::string_view name) {
+        std::lock_guard lock(mutex);
+        for (const auto& [server, entry] : health) {
+            if (!name.starts_with(verb_prefix(server))) continue;
+            return "MCP server " + server + " is not running: " + entry.error + "; gm retries it, the next try in " + std::to_string(remaining_ms(entry)) + " ms";
+        }
+        return std::nullopt;
     }
 
     void cache_discovered() const {
@@ -160,6 +228,7 @@ struct McpVerbs::Impl {
     }
 
     void build_routes() {
+        std::lock_guard rebuild(rebuild_mutex);
         std::vector<VerbInfo> built;
         std::map<std::string, Route, std::less<>> table;
         for (const std::unique_ptr<StdioClient>& client : clients) {
@@ -241,8 +310,25 @@ McpVerbs::McpVerbs(Options options) : impl_(std::make_unique<Impl>()) {
 
 McpVerbs::~McpVerbs() {
     if (!impl_) return;
+    {
+        std::lock_guard lock(impl_->mutex);
+        impl_->stopping = true;
+    }
+    impl_->wake.notify_all();
     for (const std::unique_ptr<StdioClient>& client : impl_->clients) client->stop();
     if (impl_->starter.joinable()) impl_->starter.join();
+    for (std::thread& retrier : impl_->retriers) retrier.join();
+}
+
+json::Value McpVerbs::health() const {
+    std::lock_guard lock(impl_->mutex);
+    json::Value rows{json::Array{}};
+    for (const auto& [server, entry] : impl_->health) {
+        json::Value row;
+        row.set("server", server).set("state", "down").set("error", entry.error).set("attempts", entry.attempts).set("retryInMs", static_cast<std::uint64_t>(remaining_ms(entry)));
+        rows.push(row);
+    }
+    return rows;
 }
 
 void McpVerbs::release_leases(const std::string& reason, bool run_end) { impl_->release_leases(reason, run_end); }
@@ -270,7 +356,7 @@ json::Value McpVerbs::call(std::string_view name, const json::Value& args) {
     }
     if (client == nullptr) {
         json::Value reply;
-        reply.set("ok", false).set("error", "unknown tool: " + std::string(name));
+        reply.set("ok", false).set("error", impl_->down_reason(name).value_or("unknown tool: " + std::string(name)));
         return reply;
     }
     return client->call_tool(tool, args.is_null() ? json::Value(json::Object{}) : args);

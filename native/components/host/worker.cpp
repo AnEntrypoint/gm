@@ -210,6 +210,7 @@ int run_worker(const HostArgs& args) {
     };
     options.close_jobs = [&core](const std::string& reason) { core.close(reason); };
     options.release_leases = [&mcp_verbs](const std::string& reason, bool run_end) { mcp_verbs.release_leases(reason, run_end); };
+    options.mcp_health = [&mcp_verbs] { return mcp_verbs.health(); };
     options.flush_job_events = [&core] { core.flush_job_events(); };
     options.wait_program = current_executable().string();
     auto downstream_grace = std::make_shared<std::once_flag>();
