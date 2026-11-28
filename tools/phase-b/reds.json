@@ -478,8 +478,8 @@
   "file": "native/components/edgejs/runner.cpp",
   "edits": [
    {
-    "from": "for (const name of ['stdout', 'stderr']) Object.defineProperty(process, name, { value: stream, configurable: true });",
-    "to": "for (const name of []) Object.defineProperty(process, name, { value: stream, configurable: true });",
+    "from": "for (const name of ['stdout', 'stderr']) {",
+    "to": "for (const name of []) {",
     "count": 1
    }
   ]

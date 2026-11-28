@@ -1,4 +1,4 @@
-set(GMNEW_EDGEJS_DIR "" CACHE PATH "A built edge.js tree holding src (the pinned sources) and build (its static libraries). Empty: fetch the pin from tools/edgejs/pins.json and build it.")
+set(GMNEW_EDGEJS_DIR "$ENV{GMNEW_EDGEJS_DIR}" CACHE PATH "A built edge.js tree holding src (the pinned sources) and build (its static libraries). Empty: fetch the pin from tools/edgejs/pins.json and build it.")
 set(GMNEW_EDGEJS_STORE "${CMAKE_BINARY_DIR}/edgejs-git" CACHE PATH "Where the pinned edge.js commits are kept between fetches")
 
 set(GMNEW_EDGEJS_LIBS

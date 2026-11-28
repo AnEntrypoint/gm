@@ -52,8 +52,11 @@ const write = (...args) => {
   call('console', args.map(show).join(' '));
 };
 globalThis.console = { log: write, info: write, debug: write, warn: write, error: write };
-const stream = { write: (chunk) => { write(String(chunk)); return true; }, isTTY: false, fd: -1 };
-for (const name of ['stdout', 'stderr']) Object.defineProperty(process, name, { value: stream, configurable: true });
+const { Writable } = require('node:stream');
+for (const name of ['stdout', 'stderr']) {
+  const stream = new Writable({ write(chunk, encoding, callback) { write(String(chunk)); callback(); } });
+  Object.defineProperty(process, name, { value: stream, configurable: true });
+}
 process.exit = (code) => {
   if (code !== undefined) process.exitCode = code;
   fail('the body called process.exit');
