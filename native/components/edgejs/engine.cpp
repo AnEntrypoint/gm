@@ -7,6 +7,10 @@
 #include <memory>
 #include <thread>
 
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
+
 #include "edge_shim.h"
 #include "platform.hpp"
 
@@ -74,6 +78,12 @@ void restart_clock(Session& session, bool bounded) {
     session.started = now;
     session.paused = Clock::duration{0};
     if (bounded) session.deadline = now + session.deadline_budget;
+}
+
+void return_freed_memory() {
+#if defined(__GLIBC__)
+    malloc_trim(0);
+#endif
 }
 
 char* host_trampoline(void* user, const char* name, const char* args, int* failed) {
@@ -203,6 +213,8 @@ deoxidene::Result<Execution, std::string> execute(Session& session, json::Value 
         if (result.error != nullptr) execution.text = result.error;
     }
     gm_edge_free_result(&result);
+    edge.reset();
+    return_freed_memory();
     return execution;
 }
 
