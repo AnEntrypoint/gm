@@ -28,7 +28,8 @@ int usage() {
                "       gm-tool installed\n"
                "       gm-tool package --target <t> --build-dir <dir> --out <dir>\n"
                "       gm-tool release-manifest --dir <dir> --version <v> --commit <sha> --repo <r> [--previous f] [--present f] [--summary f]\n"
-               "       gm-tool prune-release-assets [--keep n] < names\n",
+               "       gm-tool prune-release-assets [--keep n] < names\n"
+               "       gm-tool continue-setup [--repo dir] [--extra rows dir] [--before resolved ids file] [--pass pass record file]\n",
                stderr);
     return 2;
 }
@@ -148,5 +149,6 @@ int main(int argc, char** argv) {
     if (command == "release-manifest") return gm::tool::release_manifest_command(args);
     if (command == "prune-release-assets") return gm::tool::prune_assets_command(args);
     if (command == "repos") return gm::tool::repos_command(root, args.size() > 1 && args[1] == "--strict");
+    if (command == "continue-setup") return gm::tool::continue_setup_command(std::filesystem::current_path(), std::vector<std::string>(args.begin() + 1, args.end()));
     return usage();
 }

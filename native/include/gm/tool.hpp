@@ -152,5 +152,6 @@ int package_command(const std::filesystem::path& root, const std::vector<std::st
 int release_manifest_command(const std::vector<std::string>& args);
 int prune_assets_command(const std::vector<std::string>& args);
 int repos_command(const std::filesystem::path& root, bool strict);
+int continue_setup_command(const std::filesystem::path& cwd, const std::vector<std::string>& args);
 
 }
