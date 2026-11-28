@@ -678,8 +678,8 @@ Witness, ctest -R gm_mcp_test -V: "9: bounded event: seq=7 next_contextChars=925
 
 ## gm-continue works on installed-only hosts (2026-11-05)
 
-- Problem: step 1 required `tools/gm-continue-setup.mjs`, but an installed-only host has no `tools/` directory. The peer install at /config/.gmnew/current has defaults/, gm, gm-core, leaves/ and skills/ only; /workspace/tern has no tools/. The script was not changed and stays read-only. No tools/ directory was added to the install archive, and the Node packager was not changed.
-- Fix: step 1 of `skills/gm-continue/SKILL.md` now checks for the script with `gm.stat_file({ path: 'tools/gm-continue-setup.mjs' })`. It runs that read-only script where present. Where absent it plans from `gm.prd_list({ status: 'open' })`, `gm.unknown_list({ status: 'open' })`, `gm.prd_list({ status: 'all' })` and `gm.unknown_list({ status: 'all' })`, prints the batch count and one `  plan <id>: <title>` line per open row, and reports any other status as a defect. Steps 2-6, the INVARIANT and the seven gm skill rules are unchanged.
+- Problem: step 1 required `gm-tool continue-setup`, but an installed-only host has no `tools/` directory. The peer install at /config/.gmnew/current has defaults/, gm, gm-core, leaves/ and skills/ only; /workspace/tern has no tools/. The script was not changed and stays read-only. No tools/ directory was added to the install archive, and the Node packager was not changed.
+- Fix: step 1 of `skills/gm-continue/SKILL.md` now checks for the script with `gm.stat_file({ path: 'native/components/tool/continue_setup.cpp' })`. It runs that read-only script where present. Where absent it plans from `gm.prd_list({ status: 'open' })`, `gm.unknown_list({ status: 'open' })`, `gm.prd_list({ status: 'all' })` and `gm.unknown_list({ status: 'all' })`, prints the batch count and one `  plan <id>: <title>` line per open row, and reports any other status as a defect. Steps 2-6, the INVARIANT and the seven gm skill rules are unchanged.
 - Witness, run 2026-11-05-15-30-50-484992: the installed `gm` served the edited `skills/` from /workspace/gm with `--skills`, a fresh /tmp scratch workspace with no `tools/` directory, and a separate run-dir. `gm.stat_file` reported no setup script and `toolsDir: false`. One dummy PRD was added with `gm.prd_add`; the row-verb plan printed `Batch plan: 1 open row(s), planned before any work starts.` and `  plan prd-mw3r8gmk3fa9: installed-only gm-continue witness`; the status defect list was empty. `gm.prd_delete` returned `prd-mw3r8gmk3fa9 deleted`; `gm.prd_list({ status: 'all' })` and `gm.unknown_list({ status: 'all' })` both returned `(none)`, the row file was absent, and the scratch was removed. No other session's rows were touched.
 - The first scratch run was not a git repository and `the rows leaf` removeFile could not remove the untracked row file; the witness scratch was initialized with `git init -q`, after which `gm.prd_delete` succeeded. `skillCheck` passed: `3 skill(s) name only served tools; gm, gm-continue parse as served skills`.
 - Not witnessed: a live host still serving the old /config/.gmnew/current/skills/gm-continue/SKILL.md, and Windows/macOS/arm. The validation pointed the installed binary at the edited checkout skills directory; an installed host picks up the served text at its next update/reconnect.
@@ -1026,10 +1026,10 @@ Rules the comment sweep removed from the code (7985788, 08f328b, 373e8af). Each 
 - The handover is acknowledged on fd 3 once the new worker runs and can read the host's input.
 - Changes under src/ are gathered for one debounce window, and only a module the worker loads counts; a module it does not load restarts nothing.
 
-### tools/gm-continue-setup.mjs
+### gm-tool continue-setup
 
 - A row status other than open or resolved is a defect: a row is open until it is implemented or deleted, so every open row is planned.
-- Every actionable row must be attempted in the last pass, and must end resolved. Code: tools/gm-continue-setup.mjs:78-84.
+- Every actionable row must be attempted in the last pass, and must end resolved. Code: native/components/tool/continue_setup.cpp.
 
 ### tools/supervise.mjs
 
@@ -1400,7 +1400,7 @@ Rationale the comment sweep moved out of tools/ (relay.mjs is held and unchanged
 - A skill file is served in place, so a change to it only refreshes the host's lists; it has its own timer, so a change to src/ is not lost.
 - A crash this file can catch pauses the worker before it exits, so the run stays open for the respawn.
 
-### tools/gm-continue-setup.mjs
+### gm-tool continue-setup
 
 - It reads the rows (work/rows) and the git state, and writes nothing. It runs before any work starts: it plans the whole batch of actionable rows, and it prints the handoff only after the witness pass has run.
 - Flags: --repo <dir> (default: the current directory), --extra <dir> (more rows), --before <file> (resolved row ids before the last pass), --pass <file> (the last pass record: attempted rows, each row's outcome, and witnessPass).
@@ -1637,7 +1637,7 @@ Inside run_code, a read_file or run_shell result over 6000 characters is cut to 
 
 ## run_code on edge.js, txiki removed (2026-11-28)
 
-- Decision (owner, 2026-11-28, specs/edge-js.md stage 1): gm is native code apart from the code runner, and the code runner's engine is edge.js (wasmerio/edgejs) in place of txiki. The txiki vendor tree (native/third_party/txiki), its patches and tooling (tools/txiki, check-txiki-wasi-browser) are deleted, and the 14 reds and 8 checks that pinned them with them. Supersedes "Embedded txiki.js runtime (2026-11-10)". tools/gm-continue-setup.mjs is now gm-tool continue-setup (native/components/tool/continue_setup.cpp), so gm keeps no JavaScript outside the runner.
+- Decision (owner, 2026-11-28, specs/edge-js.md stage 1): gm is native code apart from the code runner, and the code runner's engine is edge.js (wasmerio/edgejs) in place of txiki. The txiki vendor tree (native/third_party/txiki), its patches and tooling (tools/txiki, check-txiki-wasi-browser) are deleted, and the 14 reds and 8 checks that pinned them with them. Supersedes "Embedded txiki.js runtime (2026-11-10)". gm-tool continue-setup is now gm-tool continue-setup (native/components/tool/continue_setup.cpp), so gm keeps no JavaScript outside the runner.
 - Pin: edge.js 0.2.5, commit 57af3635598b30ab50fa163328c1ece5d373dc91 (sha256 of its git archive 9921ef1470b9719f2b87a5e09e4bf7e7c50ce0ddd7f03fcf029d2948650ede24), napi f33cd8afc9f2628d5379d8fbd84074794d5827bd, quickjs fcf1604905689e8f878ba300f2ede419a94df38e (tools/edgejs/pins.json). The engine is QuickJS-NG: no measurement asked for V8 (deadlines, host calls, node builtins, fetch, worker_threads and concurrent envs all passed on it), and V8 would need clang and lld 20 and a prebuilt V8.
 - Shape: native/components/edgejs. edge_shim.h is a C ABI of seven functions over edge_runtime (init, create with a host callback, run a script file, terminate, free); engine.cpp owns the session clock (host time excluded), a watchdog thread that terminates a run past its deadline or cancel, and the runner file; runner.cpp is the one JavaScript file (body, query, stringify and leaf kinds behind one host bridge). run_code bodies keep the gm object and gm.verbs and gm.try; require is a real Node require rooted at the project, so node: builtins, process.on and fetch work; the third body parameter tjs is gone (a body is (gm, require, data)).
 - Cost, measured on the spike: env creation 0.6 ms, bootstrap 100 to 145 ms per run (the old runtime was pre-created), release 9 ms; resident memory flat over 20 runs. Four concurrent envs need creation and bootstrap serialized, and the process-wide CLI init must not run (AGENTS.md, edge.js).
