@@ -113,7 +113,7 @@ CheckResult check_embedded_runtime(const std::string& binary) {
     fs::remove_all(scratch, ignored);
     const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
     if (skipped) {
-        result.summary = "skipped: this build has no embedded txiki runtime, setTimeout is undefined; it is built where GMNEW_TXIKI is ON";
+        result.summary = "skipped: this build does not carry edge.js, so run_code is unavailable; it is built where GMNEW_EDGEJS is ON";
     } else {
         result.summary = "a body awaited a " + std::to_string(kTimerMs) + " ms timer for " + std::to_string(timer_waited) + " ms with a clock tick of " + std::to_string(clock_tick) + " ms; URL and TextEncoder work; a body cannot name the runtime's own host API; console output stays off the protocol stream; a relative import loads; a native verb and a leaf verb both answer; a body that never settles ends with an error; " +
                          std::to_string(ms_per_body) + " ms per fresh body (wall " + std::to_string(wall) + " s)";

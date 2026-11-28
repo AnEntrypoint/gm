@@ -17,7 +17,7 @@ CheckResult check_vm_realm(const std::string& binary) {
         } else {
             started = true;
             support::start_session(session, "check-vm-realm");
-            const std::string body = R"JS(await gm.read_file({ path: 'skill://gm/SKILL.md' }); const core = (await import('tjs:internal/core')).default; const kind = core.evalInNewRealm('typeof Array'); core.evalInNewRealm('var gmRealmProbe = 7'); const leaked = typeof globalThis.gmRealmProbe; let thrown = null; try { core.evalInNewRealm('null.x'); } catch (e) { thrown = e.name; } return { kind, leaked, thrown };)JS";
+            const std::string body = R"JS(await gm.read_file({ path: 'skill://gm/SKILL.md' }); const vm = require('node:vm'); const kind = vm.runInNewContext('typeof Array'); vm.runInNewContext('var gmRealmProbe = 7'); const leaked = typeof globalThis.gmRealmProbe; let thrown = null; try { vm.runInNewContext('null.x'); } catch (e) { thrown = e.name; } return { kind, leaked, thrown };)JS";
             answer = json::dump(output_value(tool_json(session, "run_code", json::Object{{"body", body}, {"timeoutMs", 30000}})));
         }
     }

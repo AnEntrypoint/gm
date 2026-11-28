@@ -17,7 +17,7 @@ CheckResult check_vm_script_compile(const std::string& binary) {
         } else {
             started = true;
             support::start_session(session, "check-vm-script-compile");
-            const std::string body = R"JS(await gm.read_file({ path: 'skill://gm/SKILL.md' }); const core = (await import('tjs:internal/core')).default; const fn = core.compileScript('globalThis.gmCompiled = 41; 1 + 1'); const before = typeof globalThis.gmCompiled; const first = core.runCompiledScript(fn); const again = core.runCompiledScript(fn); let syntax = null; try { core.compileScript('1 +'); } catch (e) { syntax = e.name; } return { before, first, again, set: globalThis.gmCompiled, syntax };)JS";
+            const std::string body = R"JS(await gm.read_file({ path: 'skill://gm/SKILL.md' }); const vm = require('node:vm'); const script = new vm.Script('globalThis.gmCompiled = 41; 1 + 1'); const before = typeof globalThis.gmCompiled; const first = script.runInThisContext(); const again = script.runInThisContext(); let syntax = null; try { new vm.Script('1 +'); } catch (e) { syntax = e.name; } return { before, first, again, set: globalThis.gmCompiled, syntax };)JS";
             answer = json::dump(output_value(tool_json(session, "run_code", json::Object{{"body", body}, {"timeoutMs", 30000}})));
         }
     }

@@ -25,18 +25,18 @@ std::optional<int> serve_exit_status(const std::string& binary, const std::files
 CheckResult check_process_exit_code(const std::string& binary) {
     CheckResult result;
     const std::filesystem::path sandbox = support::fresh_sandbox("process-exit-code");
-    const std::string prefix = "await gm.read_file({ path: 'skill://gm/SKILL.md' }); const core = (await import('tjs:internal/core')).default; ";
+    const std::string prefix = "await gm.read_file({ path: 'skill://gm/SKILL.md' }); ";
     std::string set_output;
     std::string plain_output;
-    const std::optional<int> set_status = serve_exit_status(binary, sandbox / "set", prefix + "core.setExitCode(7); return 'set';", set_output);
+    const std::optional<int> set_status = serve_exit_status(binary, sandbox / "set", prefix + "process.exitCode = 7; return 'set';", set_output);
     const std::optional<int> plain_status = serve_exit_status(binary, sandbox / "plain", prefix + "return 'plain';", plain_output);
     std::error_code ec;
     std::filesystem::remove_all(sandbox, ec);
-    if (set_output.find("\"set\"") == std::string::npos) result.failures.push_back("the run with setExitCode did not finish: " + set_output.substr(0, 320));
-    if (set_status != 7) result.failures.push_back("serve did not exit with the code set by setExitCode: status " + std::to_string(set_status.value_or(-1)));
-    if (plain_output.find("\"plain\"") == std::string::npos) result.failures.push_back("the run without setExitCode did not finish: " + plain_output.substr(0, 320));
-    if (plain_status != 0) result.failures.push_back("serve without setExitCode did not exit 0: status " + std::to_string(plain_status.value_or(-1)));
-    result.summary = "setExitCode sets the status serve exits with, and a run without it exits 0";
+    if (set_output.find("\"set\"") == std::string::npos) result.failures.push_back("the run with process.exitCode did not finish: " + set_output.substr(0, 320));
+    if (set_status != 7) result.failures.push_back("serve did not exit with the code set by process.exitCode: status " + std::to_string(set_status.value_or(-1)));
+    if (plain_output.find("\"plain\"") == std::string::npos) result.failures.push_back("the run without process.exitCode did not finish: " + plain_output.substr(0, 320));
+    if (plain_status != 0) result.failures.push_back("serve without process.exitCode did not exit 0: status " + std::to_string(plain_status.value_or(-1)));
+    result.summary = "process.exitCode sets the status serve exits with, and a run without it exits 0";
     return result;
 }
 

@@ -74,7 +74,7 @@ CheckResult check_dead_symbols(const std::string& binary) {
     }
     std::map<std::string, std::size_t> words;
     std::map<std::string, std::size_t> declared;
-    for (const std::string& file : nul_split(git_output(root, {"ls-files", "-z", "native", "tools/txiki/extras"}).value_or(""))) {
+    for (const std::string& file : nul_split(git_output(root, {"ls-files", "-z", "native"}).value_or(""))) {
         if (file.find("third_party") != std::string::npos) continue;
         const bool header = file.ends_with(".hpp") || file.ends_with(".h");
         if (header || file.ends_with(".cpp") || file.ends_with(".c")) count_words(support::read_text(root / file), header ? declared : words);
