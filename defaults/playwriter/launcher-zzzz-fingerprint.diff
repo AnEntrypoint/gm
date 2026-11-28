@@ -2,7 +2,7 @@ diff --git a/bin/playwriter-project b/bin/playwriter-project
 index ddf7caa..9f7ce75 100644
 --- a/bin/playwriter-project
 +++ b/bin/playwriter-project
-@@ -132,7 +132,25 @@ const gateFailureSince = (from) => {
+@@ -132,7 +132,18 @@ const gateFailureSince = (from) => {
    const line = text.split('\n').find((item) => item.includes(marker));
    return line ? line.slice(line.indexOf(marker) + marker.length) : null;
  };
@@ -18,14 +18,7 @@ index ddf7caa..9f7ce75 100644
 +  }
 +  return '';
 +};
-+const browserFingerprint = () => {
-+  const binary = browserBinary();
-+  let identity = binary;
-+  try {
-+    identity = binary ? fs.realpathSync(binary) : '';
-+  } catch {}
-+  return [identity, process.env.PLAYWRITER_NO_SANDBOX ? 'no-sandbox' : '', process.env.PLAYWRITER_WEBGPU === '1' ? 'webgpu' : ''].join('|');
-+};
++const browserFingerprint = () => [browserBinary(), process.env.PLAYWRITER_NO_SANDBOX ? 'no-sandbox' : '', process.env.PLAYWRITER_WEBGPU === '1' ? 'webgpu' : ''].join('|');
  const isCallerPage = (target) => target.type === 'page' && !target.url.startsWith('about:') && !target.url.startsWith('chrome://') && !target.url.startsWith('devtools://');
  const playwriterSpawn = (args, options = {}) => spawn(process.execPath, [PLAYWRITER_BIN, ...args], { cwd: PROJECT, ...options });
  
