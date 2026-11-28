@@ -1,0 +1,38 @@
+--- a/napi/quickjs/src/js_native_api_quickjs.cc
++++ b/napi/quickjs/src/js_native_api_quickjs.cc
+@@ -3025,7 +3025,7 @@
+     if (!napi_util__::check_value(env, error))
+       return napi_invalid_arg;
+     napi_util__::set_last_exception(env, JS_DupValue(env->context(), napi_quickjs_value_inner(env, error)));
+-    return napi_pending_exception;
++    return napi_ok;
+   }
+ 
+   napi_status NAPI_CDECL napi_is_error(napi_env env, napi_value value, bool *result)
+@@ -3052,7 +3052,7 @@
+     if (JS_IsException(error))
+       return napi_util__::return_pending_if_caught(env, "Failed to create error");
+     napi_util__::set_last_exception(env, error);
+-    return napi_pending_exception;
++    return napi_ok;
+   }
+ 
+   napi_status NAPI_CDECL napi_throw_range_error(napi_env env, const char *code, const char *msg)
+@@ -3064,7 +3064,7 @@
+     if (JS_IsException(error))
+       return napi_util__::return_pending_if_caught(env, "Failed to create error");
+     napi_util__::set_last_exception(env, error);
+-    return napi_pending_exception;
++    return napi_ok;
+   }
+ 
+   napi_status NAPI_CDECL node_api_throw_syntax_error(napi_env env, const char *code, const char *msg)
+@@ -3076,7 +3076,7 @@
+     if (JS_IsException(error))
+       return napi_util__::return_pending_if_caught(env, "Failed to create error");
+     napi_util__::set_last_exception(env, error);
+-    return napi_pending_exception;
++    return napi_ok;
+   }
+ 
+   napi_status NAPI_CDECL napi_quickjs_fatal_exception(napi_env env, napi_value err)

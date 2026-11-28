@@ -1,0 +1,167 @@
+--- a/src/node_api.cc
++++ b/src/node_api.cc
+@@ -60,6 +60,12 @@
+   void* context = nullptr;
+   std::atomic<uint32_t> refcount{0};
+   std::atomic<bool> finalized{false};
++  uv_async_t async{};
++  napi_ref func_ref = nullptr;
++  std::mutex mutex;
++  std::vector<void*> queue;
++  bool closing = false;
++  bool close_started = false;
+ };
+ 
+ struct napi_callback_scope__ {
+@@ -399,6 +405,53 @@
+   }
+ }
+ 
++void TsfnClosed(uv_handle_t* handle) {
++  auto* tsfn = static_cast<napi_threadsafe_function__*>(handle->data);
++  if (tsfn == nullptr) return;
++  if (tsfn->finalize_cb != nullptr) {
++    tsfn->finalize_cb(tsfn->env, tsfn->finalize_data, tsfn->context);
++  }
++  if (tsfn->func_ref != nullptr) napi_delete_reference(tsfn->env, tsfn->func_ref);
++  delete tsfn;
++}
++
++void TsfnDrain(uv_async_t* handle) {
++  auto* tsfn = static_cast<napi_threadsafe_function__*>(handle->data);
++  if (tsfn == nullptr) return;
++  std::vector<void*> items;
++  {
++    std::lock_guard<std::mutex> lock(tsfn->mutex);
++    items.swap(tsfn->queue);
++  }
++  if (!items.empty() && tsfn->env != nullptr) {
++    edge::HandleScope scope(tsfn->env);
++    if (scope.is_open()) {
++      napi_value func = nullptr;
++      if (tsfn->func_ref != nullptr) napi_get_reference_value(tsfn->env, tsfn->func_ref, &func);
++      for (void* data : items) {
++        if (tsfn->call_js_cb != nullptr) {
++          tsfn->call_js_cb(tsfn->env, func, tsfn->context, data);
++        } else if (func != nullptr) {
++          napi_value undefined = nullptr;
++          napi_get_undefined(tsfn->env, &undefined);
++          napi_call_function(tsfn->env, undefined, func, 0, nullptr, nullptr);
++        }
++      }
++      if (!HasPendingException(tsfn->env)) (void)EdgeRunCallbackScopeCheckpoint(tsfn->env);
++    }
++  }
++  bool finish = false;
++  {
++    std::lock_guard<std::mutex> lock(tsfn->mutex);
++    if (!tsfn->close_started && tsfn->queue.empty() && (tsfn->closing || tsfn->refcount.load() == 0)) {
++      tsfn->close_started = true;
++      tsfn->closing = true;
++      finish = true;
++    }
++  }
++  if (finish) uv_close(reinterpret_cast<uv_handle_t*>(&tsfn->async), TsfnClosed);
++}
++
+ }  // namespace
+ 
+ void napi_v8_run_async_cleanup_hooks(napi_env env) {
+@@ -662,11 +715,13 @@
+     void* context,
+     napi_threadsafe_function_call_js call_js_cb,
+     napi_threadsafe_function* result) {
+-  (void)func;
+   (void)async_resource;
+   (void)async_resource_name;
+   (void)max_queue_size;
+-  if (!CheckEnv(env) || result == nullptr) return napi_invalid_arg;
++  if (!CheckEnv(env) || result == nullptr || initial_thread_count == 0) return napi_invalid_arg;
++  if (func == nullptr && call_js_cb == nullptr) return napi_invalid_arg;
++  uv_loop_t* loop = nullptr;
++  if (EdgeEnsureEnvLoop(env, &loop) != napi_ok || loop == nullptr) return napi_generic_failure;
+   auto* tsfn = new (std::nothrow) napi_threadsafe_function__();
+   if (tsfn == nullptr) return napi_generic_failure;
+   tsfn->env = env;
+@@ -674,7 +729,17 @@
+   tsfn->finalize_cb = thread_finalize_cb;
+   tsfn->finalize_data = thread_finalize_data;
+   tsfn->context = context;
+-  tsfn->refcount.store(static_cast<uint32_t>(initial_thread_count == 0 ? 1 : initial_thread_count));
++  tsfn->refcount.store(static_cast<uint32_t>(initial_thread_count));
++  if (func != nullptr && napi_create_reference(env, func, 1, &tsfn->func_ref) != napi_ok) {
++    delete tsfn;
++    return napi_generic_failure;
++  }
++  tsfn->async.data = tsfn;
++  if (uv_async_init(loop, &tsfn->async, TsfnDrain) != 0) {
++    if (tsfn->func_ref != nullptr) napi_delete_reference(env, tsfn->func_ref);
++    delete tsfn;
++    return napi_generic_failure;
++  }
+   *result = tsfn;
+   return napi_ok;
+ }
+@@ -688,24 +753,42 @@
+ 
+ napi_status NAPI_CDECL napi_call_threadsafe_function(
+     napi_threadsafe_function func, void* data, napi_threadsafe_function_call_mode is_blocking) {
+-  (void)data;
+   (void)is_blocking;
+   if (func == nullptr) return napi_invalid_arg;
++  {
++    std::lock_guard<std::mutex> lock(func->mutex);
++    if (func->closing) return napi_closing;
++    func->queue.push_back(data);
++  }
++  uv_async_send(&func->async);
+   return napi_ok;
+ }
+ 
+ napi_status NAPI_CDECL napi_acquire_threadsafe_function(napi_threadsafe_function func) {
+   if (func == nullptr) return napi_invalid_arg;
++  std::lock_guard<std::mutex> lock(func->mutex);
++  if (func->closing) return napi_closing;
+   func->refcount.fetch_add(1);
+   return napi_ok;
+ }
+ 
+ napi_status NAPI_CDECL napi_release_threadsafe_function(
+     napi_threadsafe_function func, napi_threadsafe_function_release_mode mode) {
+-  (void)mode;
+   if (func == nullptr) return napi_invalid_arg;
+-  uint32_t current = func->refcount.load();
+-  if (current > 0) func->refcount.fetch_sub(1);
++  bool wake = false;
++  {
++    std::lock_guard<std::mutex> lock(func->mutex);
++    if (func->close_started) return napi_ok;
++    const uint32_t current = func->refcount.load();
++    if (current == 0) return napi_invalid_arg;
++    func->refcount.fetch_sub(1);
++    if (mode == napi_tsfn_abort) {
++      func->closing = true;
++      func->queue.clear();
++    }
++    wake = func->closing || func->refcount.load() == 0;
++  }
++  if (wake) uv_async_send(&func->async);
+   return napi_ok;
+ }
+ 
+@@ -713,6 +796,7 @@
+     node_api_basic_env env, napi_threadsafe_function func) {
+   auto* napiEnv = const_cast<napi_env>(env);
+   if (!CheckEnv(napiEnv) || func == nullptr) return napi_invalid_arg;
++  uv_unref(reinterpret_cast<uv_handle_t*>(&func->async));
+   return napi_ok;
+ }
+ 
+@@ -720,6 +804,7 @@
+     node_api_basic_env env, napi_threadsafe_function func) {
+   auto* napiEnv = const_cast<napi_env>(env);
+   if (!CheckEnv(napiEnv) || func == nullptr) return napi_invalid_arg;
++  uv_ref(reinterpret_cast<uv_handle_t*>(&func->async));
+   return napi_ok;
+ }
+ 

@@ -17,5 +17,15 @@
     "commit": "fcf1604905689e8f878ba300f2ede419a94df38e",
     "path": "napi/quickjs/deps/quickjs",
     "sha256": "d385ae084f25d176084270e68b2fd22c5ab8d0b3c6f8dc8f5f386a867d25e79b"
-  }
+  },
+  "patches": [
+    {
+      "file": "0001-napi-throw-returns-napi-ok.patch",
+      "sha256": "2cf425c948dd66601c649200b1cdb20f42568ac00ac024e832a836f4795463c8"
+    },
+    {
+      "file": "0002-threadsafe-functions-deliver-their-calls-on-the-loop.patch",
+      "sha256": "6d6f8e2c6b74ba058c82508338dee2be1564d9eaa0c9dc61bcddc8e0e10eb5b8"
+    }
+  ]
 }

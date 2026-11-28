@@ -15,9 +15,28 @@ def git(*args, cwd=None, capture=False):
     return result.stdout if capture else None
 
 
-def fetch(store, source):
+def load_pins():
     with open(os.path.join(HERE, "pins.json")) as handle:
         pins = json.load(handle)
+    return pins, pins.pop("patches", [])
+
+
+def apply_patches(source, patches):
+    for entry in patches:
+        path = os.path.join(HERE, "patches", entry["file"])
+        digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
+        if digest != entry["sha256"]:
+            sys.exit("edgejs patch %s has sha256 %s, the pin says %s" % (entry["file"], digest, entry["sha256"]))
+        reversed_already = subprocess.run(["patch", "-p1", "-R", "--dry-run", "-s", "-i", path], cwd=source, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+        if reversed_already:
+            print("already applied %s" % entry["file"])
+            continue
+        subprocess.run(["patch", "-p1", "-s", "-i", path], cwd=source, check=True)
+        print("applied %s" % entry["file"])
+
+
+def fetch(store, source):
+    pins, patches = load_pins()
     shutil.rmtree(source, ignore_errors=True)
     os.makedirs(source)
     for name, pin in pins.items():
@@ -37,9 +56,13 @@ def fetch(store, source):
         with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
             tar.extractall(target, filter="fully_trusted")
         print("fetched %s %s sha256 %s" % (name, pin["commit"], actual))
+    apply_patches(source, patches)
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
-        sys.exit("usage: fetch.py <store dir> <source dir>")
-    fetch(os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2]))
+    if len(sys.argv) == 3 and sys.argv[1] == "--apply":
+        apply_patches(os.path.abspath(sys.argv[2]), load_pins()[1])
+    elif len(sys.argv) == 3:
+        fetch(os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2]))
+    else:
+        sys.exit("usage: fetch.py <store dir> <source dir>  |  fetch.py --apply <source dir>")
