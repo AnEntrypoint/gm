@@ -329,7 +329,10 @@ private:
     bool run_one(const Job& job) {
         const std::string entry = "GM_CHECK_TREE=" + marker_ + "-" + std::to_string(serial_.fetch_add(1));
         const auto at = Clock::now();
-        auto outcome = proc::run({"env", entry, "HOME=" + check_home_.string(), tool_.string(), "check", gm_, job.name}, root_, {}, kCheckTimeoutMs);
+        std::vector<std::string> argv{"env", entry, "HOME=" + check_home_.string()};
+        if (std::getenv("PLAYWRITER_NO_SANDBOX") == nullptr) argv.push_back("PLAYWRITER_NO_SANDBOX=1");
+        argv.insert(argv.end(), {tool_.string(), "check", gm_, job.name});
+        auto outcome = proc::run(argv, root_, {}, kCheckTimeoutMs);
         const double wall = std::chrono::duration<double>(Clock::now() - at).count();
         const auto leftover = stop_marked(entry);
         std::string text = outcome.out + outcome.err;

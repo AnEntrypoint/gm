@@ -1,5 +1,6 @@
 #include "engine.hpp"
 
+#include <algorithm>
 #include <condition_variable>
 #include <cstdio>
 #include <fstream>
@@ -14,7 +15,8 @@ namespace {
 
 namespace fs = std::filesystem;
 
-constexpr std::chrono::milliseconds watchdog_tick{5};
+constexpr std::chrono::milliseconds watchdog_retry{5};
+constexpr std::chrono::milliseconds watchdog_poll{100};
 
 std::atomic<int> sticky_exit_code{0};
 
@@ -52,6 +54,18 @@ bool deadline_reached(Session& session) {
     if (session.deadline == Clock::time_point::max() || now < session.deadline) return false;
     session.deadline_passed = true;
     return true;
+}
+
+Clock::time_point next_wake(Session& session) {
+    const auto now = Clock::now();
+    if (session.deadline_passed || session.cancelled) return now + watchdog_retry;
+    auto wake = now + watchdog_poll;
+    if (session.deadline < wake) wake = session.deadline;
+    if (session.js_budget.count() > 0) {
+        std::lock_guard lock(session.pause_mutex);
+        if (session.host_depth == 0) wake = std::min(wake, session.started + session.paused + session.js_budget);
+    }
+    return wake;
 }
 
 void restart_clock(Session& session, bool bounded) {
@@ -126,8 +140,6 @@ const fs::path& runner_path() {
 
 bool available() { return gm_edge_available() != 0; }
 
-bool past_deadline(Session& session) { return deadline_reached(session); }
-
 int requested_exit_code() { return sticky_exit_code.load(); }
 
 json::Value failed_reply(std::string error) {
@@ -162,7 +174,7 @@ deoxidene::Result<Execution, std::string> execute(Session& session, json::Value 
     bool finished = false;
     std::thread watchdog([&] {
         std::unique_lock lock(finished_mutex);
-        while (!finished_changed.wait_for(lock, watchdog_tick, [&] { return finished; })) {
+        while (!finished_changed.wait_until(lock, next_wake(session), [&] { return finished; })) {
             if (deadline_reached(session)) gm_edge_terminate(edge.get());
         }
     });

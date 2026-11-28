@@ -14,7 +14,7 @@
 1 check-fetch 73.4
 1 check-review 31.2
 1 check-code-ast 27.9
-1 check-quickjs-baseline 215.7
+1 check-run-code-baseline 215.7
 1 check-install-follows 50.6
 2 check-relay-reexec 1.7
 2 check-build-handover 144.0

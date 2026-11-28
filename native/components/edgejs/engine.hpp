@@ -73,7 +73,6 @@ struct Execution {
 };
 
 bool available();
-bool past_deadline(Session& session);
 deoxidene::Result<Execution, std::string> execute(Session& session, json::Value config, const HostHandler& handler);
 std::string deadline_or(const Session& session, std::string text);
 json::Value failed_reply(std::string error);
