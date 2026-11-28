@@ -29,6 +29,23 @@ const std::set<std::string> kExclusive{"check-relay-reexec", "check-worker-growt
 
 using Clock = std::chrono::steady_clock;
 
+std::set<std::string> names_in_environment(const char* variable) {
+    std::set<std::string> names;
+    const char* text = std::getenv(variable);
+    if (text == nullptr) return names;
+    std::string current;
+    for (const char* c = text;; ++c) {
+        if (*c == ',' || *c == ' ' || *c == '\0') {
+            if (!current.empty()) names.insert(current);
+            current.clear();
+            if (*c == '\0') break;
+        } else {
+            current += *c;
+        }
+    }
+    return names;
+}
+
 struct CheckHome {
     CheckHome() {
         std::error_code ec;
@@ -222,7 +239,12 @@ public:
         std::vector<Job> pool;
         std::vector<Job> exclusive;
         int skipped = 0;
+        const std::set<std::string> elsewhere = names_in_environment("GM_PHASE_B_ELSEWHERE");
         for (const auto& check : checks()) {
+            if (elsewhere.count(check.name) != 0) {
+                say("phase-b: " + check.name + " runs in another gate part and is not counted here");
+                continue;
+            }
             if (check.name == kMutations) {
                 if (!mutations) say("phase-b: " + check.name + " is not run by default: it runs its own serve with GM_CLOCK_SCALE=0.0167 and rewrites two sources in the shared checkout, then restores them; GM_CHECK_MUTATIONS=1 runs it");
                 continue;

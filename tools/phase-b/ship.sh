@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+cd "$(git rev-parse --show-toplevel)"
+GATE=${GATE_TICKET:-/workspace/hyperagent/scripts/gate-ticket.cjs}
+BUILD=${RED_BUILD:-build/rel-edge}
+TIMING="check-idle-cpu check-worker-growth"
+SCRATCH=${GM_SCRATCH:-/workspace/tmp/gm}
+[ -n "$1" ] && tail --pid="$1" -f /dev/null
+TREE=$(git rev-parse --short HEAD)
+export TMPDIR=$SCRATCH GMNEW_EDGEJS_DIR=${GMNEW_EDGEJS_DIR:-$SCRATCH/edgejs}
+part() {
+  label=$1; shift
+  node "$GATE" run "$label" -- "$@" > "$SCRATCH/$label-$TREE.result" 2>&1
+  code=$?
+  echo "SHIP_PART $label exit=$code"
+  [ "$code" = 0 ] || exit "$code"
+}
+GATE_TREE=$TREE-build part gm-ship-build cmake --build "$BUILD" -j3
+GATE_TREE=$TREE-timing GATE_EXCLUSIVE=1 part gm-ship-timing sh -c "HOME=$SCRATCH/ship-timing-home $BUILD/native/components/host/gm install --local $BUILD --source . > /dev/null 2>&1; HOME=$SCRATCH/ship-timing-home GMNEW_AUTO_UPDATE=0 $BUILD/native/components/tool/gm-tool check $BUILD/native/components/host/gm $TIMING"
+GATE_TREE=$TREE GM_PHASE_B_ELSEWHERE="$TIMING" part gm-ship "$BUILD/native/components/tool/gm-tool" ship --push
+echo SHIP_PARTS_DONE 0
