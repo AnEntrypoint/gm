@@ -220,7 +220,9 @@ public:
         fs::create_directories(logs_, ec);
         CheckHome home;
         check_home_ = home.path();
-        const auto installed = proc::run({"env", "HOME=" + check_home_.string(), gm_, "install", "--local", build_.string(), "--source", root_.string()}, root_, {}, kCheckTimeoutMs);
+        const char* real_home = std::getenv("HOME");
+        const std::string pw_source = "GMNEW_PLAYWRITER_SOURCE=" + (real_home ? std::string(real_home) : std::string()) + "/.gmnew/pw";
+        const auto installed = proc::run({"env", "HOME=" + check_home_.string(), pw_source, gm_, "install", "--local", build_.string(), "--source", root_.string()}, root_, {}, kCheckTimeoutMs);
         if (!installed.started || installed.exit_code != 0 || installed.timed_out) {
             failures_.push_back("install");
             say("phase-b: install of this build into the check home failed: " + installed.err.substr(0, 400));

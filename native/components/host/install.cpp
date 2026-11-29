@@ -246,6 +246,13 @@ std::optional<std::string> check_playwriter_launch(const fs::path& dir) {
     return std::nullopt;
 }
 
+std::string local_playwriter_source() {
+    const char* given = std::getenv("GMNEW_PLAYWRITER_SOURCE");
+    if (given == nullptr || *given == '\0') return {};
+    std::error_code ec;
+    return fs::is_directory(fs::path(given) / ".git", ec) ? std::string(given) : std::string{};
+}
+
 std::optional<std::string> install_playwriter_files(const fs::path& root) {
     const fs::path dir = root / "pw";
     const fs::path pin_file = dir / "gm-pin";
@@ -276,20 +283,31 @@ std::optional<std::string> install_playwriter_files(const fs::path& root) {
     std::error_code ec;
     std::map<std::string, std::int64_t> wall;
     const std::int64_t began = wall_ms();
+    const std::string local = local_playwriter_source();
     if (!present) {
-        constexpr int kCloneAttempts = 3;
-        for (int attempt = 1;; ++attempt) {
-            fs::remove_all(dir, ec);
-            const auto cloned = playwriter_step("clone", {"git", "clone", "--quiet", kPlaywriterRepo, dir.string()}, root, 900000, wall);
-            if (!cloned) break;
-            if (attempt == kCloneAttempts) return cloned;
+        fs::remove_all(dir, ec);
+        if (!local.empty()) {
+            if (auto error = playwriter_step("clone", {"git", "clone", "--quiet", local, dir.string()}, root, 900000, wall)) return error;
+        } else {
+            constexpr int kCloneAttempts = 3;
+            for (int attempt = 1;; ++attempt) {
+                fs::remove_all(dir, ec);
+                const auto cloned = playwriter_step("clone", {"git", "clone", "--quiet", kPlaywriterRepo, dir.string()}, root, 900000, wall);
+                if (!cloned) break;
+                if (attempt == kCloneAttempts) return cloned;
+            }
         }
         if (auto error = playwriter_step("checkout", {"git", "-C", dir.string(), "checkout", "--quiet", "--detach", kPlaywriterPin}, root, 120000, wall)) return error;
+        if (!local.empty() && fs::is_directory(fs::path(local) / "node_modules", ec)) {
+            if (auto error = playwriter_step("copy node_modules", {"cp", "-a", (fs::path(local) / "node_modules").string(), dir.string() + "/"}, root, 900000, wall)) return error;
+        }
     }
     if (auto error = copy_playwriter_patches(root, dir)) return error;
     if (auto error = playwriter_step("launcher reset", {"git", "-C", dir.string(), "checkout", "--quiet", "--", "bin/playwriter-project"}, dir, 120000, wall)) return error;
     if (auto error = apply_launcher_diffs(root, dir, wall)) return error;
-    if (auto error = playwriter_step("npm ci", {"npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"}, dir, 1200000, wall)) return error;
+    if (!fs::exists(dir / "node_modules", ec)) {
+        if (auto error = playwriter_step("npm ci", {"npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"}, dir, 1200000, wall)) return error;
+    }
     if (auto error = playwriter_step("patch-package", {"node", (dir / "node_modules" / "patch-package" / "index.js").string(), "--error-on-fail"}, dir, 300000, wall))
         return error;
     const std::vector<std::string> missing = playwriter_missing_hooks(dir);
