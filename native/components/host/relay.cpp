@@ -552,7 +552,9 @@ void Relay::reexec() {
         return;
     }
     lock.unlock();
+    const auto check_started = std::chrono::steady_clock::now();
     const bool starts = build_starts(build_dir);
+    const auto check_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - check_started).count();
     lock.lock();
     if (!ready()) return;
     if (!starts) {
@@ -563,7 +565,7 @@ void Relay::reexec() {
     }
     reexec_pending_ = false;
     state_ = State::Restarting;
-    say("re-executing the relay on the new build");
+    say("re-executing the relay on the new build (its start check took " + std::to_string(check_ms) + " ms)");
     emit(build_notice(std::string(kBuildVersion), stamp));
     stop_worker(lock);
     std::vector<std::string> argv = options_.reexec_argv;
