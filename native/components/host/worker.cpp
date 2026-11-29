@@ -104,6 +104,7 @@ void trace_phase(std::string_view phase) {
 }
 
 int run_worker(const HostArgs& args) {
+    install_crash_reporters();
     install_asan_probe();
     const auto workspace = workspace_of(args);
     trace_phase("worker start");

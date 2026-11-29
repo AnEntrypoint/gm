@@ -8,6 +8,9 @@
 #else
 #include <fcntl.h>
 #include <unistd.h>
+#if defined(__linux__) || defined(__APPLE__)
+#include <execinfo.h>
+#endif
 #endif
 
 #include "gm/host/child.hpp"
@@ -82,6 +85,10 @@ void report_stop(int signal) {
     }
     [[maybe_unused]] const ssize_t written = ::write(STDERR_FILENO, text, std::strlen(text));
     if (crash) {
+#if defined(__linux__) || defined(__APPLE__)
+        void* frames[64];
+        ::backtrace_symbols_fd(frames, ::backtrace(frames, 64), STDERR_FILENO);
+#endif
         std::signal(signal, SIG_DFL);
         ::raise(signal);
     }
@@ -91,6 +98,16 @@ void report_stop(int signal) {
 #endif
 
 }
+
+#if !defined(_WIN32)
+void install_crash_reporters() {
+    for (const NamedSignal& named : kReportedSignals) {
+        if (named.crash) std::signal(named.number, report_stop);
+    }
+}
+#else
+void install_crash_reporters() {}
+#endif
 
 int run_serve(const HostArgs& args) {
     auto max_inflight = optional_positive_int_flag(args, "--max-inflight");

@@ -35,6 +35,7 @@ std::filesystem::path defaults_dir_of();
 
 int run_serve(const HostArgs& args);
 int run_worker(const HostArgs& args);
+void install_crash_reporters();
 int run_doctor(const HostArgs& args);
 
 }
