@@ -164,7 +164,7 @@ struct McpVerbs::Impl {
         std::vector<std::optional<std::string>> results(clients.size());
         std::vector<std::thread> connects;
         for (std::size_t i = 0; i < clients.size(); ++i) {
-            if (clients[i]->preloaded()) continue;
+            if (clients[i]->preloaded() && clients[i]->spec().lazy) continue;
             connects.emplace_back([c = clients[i].get(), &result = results[i]] { result = c->connect(false); });
         }
         for (std::thread& connect : connects) connect.join();
@@ -192,7 +192,7 @@ struct McpVerbs::Impl {
                 const auto due = health.at(name).next_attempt;
                 if (wake.wait_until(lock, due, [this] { return stopping; })) return;
             }
-            const std::optional<std::string> error = client->connect(false);
+            const std::optional<std::string> error = client->connect(false, true);
             if (!error) {
                 {
                     std::lock_guard lock(mutex);
@@ -222,7 +222,7 @@ struct McpVerbs::Impl {
     void cache_discovered() const {
         if (tool_cache.empty()) return;
         for (const std::unique_ptr<StdioClient>& client : clients) {
-            if (client->preloaded() || !client->spec().lazy || client->tools().empty()) continue;
+            if ((client->preloaded() && client->spec().lazy) || client->tools().empty()) continue;
             write_tool_cache(tool_cache / (client->spec().name + ".json"), client->tools());
         }
     }
@@ -296,10 +296,9 @@ McpVerbs::McpVerbs(Options options) : impl_(std::make_unique<Impl>()) {
         specs.clear();
     }
     for (ServerSpec& spec : specs) {
-        const bool lazy = spec.lazy;
         const std::string name = spec.name;
         auto client = std::make_unique<StdioClient>(std::move(spec), options.depth, impl_->emit);
-        if (lazy && !options.tool_cache.empty()) {
+        if (!options.tool_cache.empty()) {
             if (auto tools = read_tool_cache(options.tool_cache / (name + ".json"))) client->preload_tools(std::move(*tools));
         }
         impl_->clients.push_back(std::move(client));

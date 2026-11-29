@@ -350,7 +350,7 @@ StdioClient::~StdioClient() { stop(); }
 
 const ServerSpec& StdioClient::spec() const { return core_->spec; }
 
-std::optional<std::string> StdioClient::connect(bool again) {
+std::optional<std::string> StdioClient::connect(bool again, bool single_attempt) {
     std::lock_guard start(start_mutex_);
     if (running(core_)) return std::nullopt;
     if (const std::shared_ptr<Session> old = current(core_)) lose(core_, old, exit_reason(*old->child));
@@ -376,7 +376,7 @@ std::optional<std::string> StdioClient::connect(bool again) {
             session->child->kill();
         }
         attempts.push_back(*problem);
-        if (exited && attempt < STARTUP_ATTEMPTS) {
+        if (exited && !single_attempt && attempt < STARTUP_ATTEMPTS) {
             json::Value retry;
             retry.set("server", core_->spec.name).set("state", "retrying").set("attempt", static_cast<std::uint64_t>(attempt)).set("error", *problem);
             announce(*core_, "mcp-server", retry);
