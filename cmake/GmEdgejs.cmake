@@ -42,6 +42,9 @@ else()
             list(APPEND GMNEW_EDGEJS_FORWARDED -D${variable}=${${variable}})
         endif()
     endforeach()
+    if(CMAKE_OSX_ARCHITECTURES)
+        list(APPEND GMNEW_EDGEJS_FORWARDED -DCMAKE_SYSTEM_PROCESSOR=${CMAKE_OSX_ARCHITECTURES})
+    endif()
     ExternalProject_Add(gm_edgejs_external
         SOURCE_DIR ${GMNEW_EDGEJS_SRC}
         BINARY_DIR ${GMNEW_EDGEJS_BUILD}
