@@ -372,7 +372,12 @@ json::Value get_data_url(const fs::path& workspace, const std::string& url, cons
     const std::string type = meta.substr(0, meta.find(';')).empty() ? "text/plain" : meta.substr(0, meta.find(';'));
     const bool html = type.rfind("text/html", 0) == 0 || type.rfind("application/xhtml", 0) == 0;
     const std::string text = html ? html_to_text(body) : type.rfind("text/", 0) == 0 ? body : "(binary content not shown: " + type + ")";
-    const auto shown = shown_before(text, args, deadline);
+    std::optional<std::string> shown;
+    try {
+        shown = shown_before(text, args, deadline);
+    } catch (const std::regex_error& error) {
+        return error_of(std::string("match stopped: ") + error.what());
+    }
     if (!shown) return timed_out(timeout_ms);
     const std::string full = "200 " + std::to_string(utf8_length(body)) + " bytes " + url + "\n" + *shown;
     json::Value reply;
@@ -421,7 +426,12 @@ json::Value get_http(const fs::path& workspace, const fs::path& run_dir, const s
     else text = "(binary content not shown: " + type + ")";
     const bool wanting_archive = archive_requested(args);
     const Archive archived = wanting_archive ? archive_source(workspace, parsed.body, final_url) : Archive{"", false};
-    const auto shown = shown_before(text, args, deadline);
+    std::optional<std::string> shown;
+    try {
+        shown = shown_before(text, args, deadline);
+    } catch (const std::regex_error& error) {
+        return error_of(std::string("match stopped: ") + error.what());
+    }
     if (!shown) return timed_out(timeout_ms);
     const std::string full = std::to_string(parsed.status) + " " + std::to_string(utf8_length(parsed.body)) + " bytes " + final_url + "\n" + *shown;
     json::Value reply;
