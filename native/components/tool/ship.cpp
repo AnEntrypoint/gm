@@ -1,6 +1,7 @@
 #include "gm/tool.hpp"
 
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <regex>
 #include <sstream>
@@ -48,9 +49,38 @@ std::string trimmed(std::string text) {
     return text;
 }
 
+std::string shard_file(int index, int count) { return "phase-b-shard-" + std::to_string(index) + "-of-" + std::to_string(count) + ".pass"; }
+
+bool shards_name(const fs::path& build, const std::string& commit, const std::string& tree, int count) {
+    for (int index = 1; index <= count; ++index) {
+        std::ifstream in(build / shard_file(index, count));
+        std::string marked_commit;
+        std::string marked_tree;
+        std::getline(in, marked_commit);
+        std::getline(in, marked_tree);
+        if (marked_commit != commit || marked_tree != tree) return false;
+    }
+    return true;
+}
+
+}
+
+std::optional<std::pair<int, int>> phase_b_shard() {
+    const char* text = std::getenv("GM_PHASE_B_SHARD");
+    if (text == nullptr || *text == '\0') return std::nullopt;
+    int index = 0;
+    int count = 0;
+    char slash = 0;
+    std::istringstream in(text);
+    if (!(in >> index >> slash >> count) || slash != '/' || count < 1 || index < 1 || index > count || !in.eof()) return std::nullopt;
+    return std::make_pair(index, count);
 }
 
 int phase_b_command(const fs::path& root, const fs::path& build) {
+    if (const char* text = std::getenv("GM_PHASE_B_SHARD"); text != nullptr && *text != '\0' && !phase_b_shard()) {
+        std::puts("phase-b: GM_PHASE_B_SHARD must be k/n with 1 <= k <= n");
+        return 1;
+    }
     const auto dirty = git_output(root, {"status", "--porcelain", "--untracked-files=no"});
     if (!dirty || !dirty->empty()) {
         std::puts("phase-b: tracked changes are uncommitted or git failed; commit them with ship first");
@@ -95,6 +125,14 @@ int phase_b_command(const fs::path& root, const fs::path& build) {
     while (!commit.empty() && (commit.back() == '\n' || commit.back() == '\r')) commit.pop_back();
     std::string tree = git_output(root, {"rev-parse", "HEAD^{tree}"}).value_or("");
     while (!tree.empty() && (tree.back() == '\n' || tree.back() == '\r')) tree.pop_back();
+    if (const auto shard = phase_b_shard()) {
+        std::ofstream(build / shard_file(shard->first, shard->second)) << commit << "\n" << tree << "\n";
+        if (!shards_name(build, commit, tree, shard->second)) {
+            std::printf("phase-b: shard %d of %d passed at %s, tree %s; the marker waits for the other shards\n", shard->first, shard->second, commit.c_str(), tree.c_str());
+            return 0;
+        }
+        std::printf("phase-b: all %d shards pass at %s, tree %s\n", shard->second, commit.c_str(), tree.c_str());
+    }
     std::ofstream(build / "phase-b.pass") << commit << "\n" << tree << "\n";
     std::printf("phase-b: pass at %s, tree %s\n", commit.c_str(), tree.c_str());
     return 0;

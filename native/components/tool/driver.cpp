@@ -240,7 +240,12 @@ public:
         std::vector<Job> exclusive;
         int skipped = 0;
         const std::set<std::string> elsewhere = names_in_environment("GM_PHASE_B_ELSEWHERE");
+        const auto shard = phase_b_shard();
+        if (shard) say("phase-b: shard " + std::to_string(shard->first) + " of " + std::to_string(shard->second) + " of the checks in this part");
+        std::size_t position = 0;
         for (const auto& check : checks()) {
+            const std::size_t index = position++;
+            if (shard && index % static_cast<std::size_t>(shard->second) != static_cast<std::size_t>(shard->first - 1)) continue;
             if (elsewhere.count(check.name) != 0) {
                 say("phase-b: " + check.name + " runs in another gate part and is not counted here");
                 continue;

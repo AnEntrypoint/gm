@@ -138,6 +138,7 @@ struct GateCheck {
 std::vector<GateCheck> run_gate(const std::filesystem::path& root);
 int gate_command(const std::filesystem::path& root);
 int phase_b_command(const std::filesystem::path& root, const std::filesystem::path& build);
+std::optional<std::pair<int, int>> phase_b_shard();
 
 extern const char* const kScratchMarker;
 extern const char* const kShipCopyMarkerSuffix;

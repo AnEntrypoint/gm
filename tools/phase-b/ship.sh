@@ -16,5 +16,8 @@ part() {
 }
 GATE_TREE=$TREE-build part gm-ship-build cmake --build "$BUILD" -j3
 GATE_TREE=$TREE-timing GATE_EXCLUSIVE=1 part gm-ship-timing sh -c "HOME=$SCRATCH/ship-timing-home $BUILD/native/components/host/gm install --local $BUILD --source . > /dev/null 2>&1; HOME=$SCRATCH/ship-timing-home GMNEW_AUTO_UPDATE=0 $BUILD/native/components/tool/gm-tool check $BUILD/native/components/host/gm $TIMING"
-GATE_TREE=$TREE GM_PHASE_B_ELSEWHERE="$TIMING" part gm-ship "$BUILD/native/components/tool/gm-tool" ship --push
+for shard in 1 2; do
+  GATE_TREE=$TREE-shard$shard GM_PHASE_B_SHARD=$shard/2 GM_PHASE_B_ELSEWHERE="$TIMING" part gm-ship-$shard "$BUILD/native/components/tool/gm-tool" phase-b "$BUILD"
+done
+GATE_TREE=$TREE part gm-ship "$BUILD/native/components/tool/gm-tool" ship --push
 echo SHIP_PARTS_DONE 0
