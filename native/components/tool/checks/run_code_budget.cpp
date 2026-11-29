@@ -16,6 +16,11 @@ namespace {
 
 namespace fs = std::filesystem;
 
+constexpr double kBudgetClock = 0.1;
+
+std::int64_t budget(std::int64_t ms) {
+    return std::max<std::int64_t>(1, static_cast<std::int64_t>(std::llround(static_cast<double>(ms) * kBudgetClock)));
+}
 
 std::string slow_line() {
     return std::string(31, 'a') + "b";
@@ -48,10 +53,10 @@ CheckResult check_run_code_budget(const std::string& binary) {
     const fs::path workspace = sandbox / "ws";
     fs::create_directories(workspace);
     std::ofstream(sandbox / "quiet.json") << R"({"mcpServers":{"playwriter":{"disabled":true}}})";
-    const std::int64_t hold_ms = scaled(50000);
-    const std::int64_t fetch_ms = std::max<std::int64_t>(300, scaled(3000));
+    const std::int64_t hold_ms = budget(50000);
+    const std::int64_t fetch_ms = std::max<std::int64_t>(1000, budget(3000));
     set_env("GMNEW_TEST_CLOCK", "1");
-    set_env("GM_CLOCK_SCALE", "0.016666666666666666");
+    set_env("GM_CLOCK_SCALE", "0.1");
     long long spin_elapsed = -1;
     long long leaf_elapsed = -1;
     long long matched_elapsed = -1;
@@ -68,16 +73,16 @@ CheckResult check_run_code_budget(const std::string& binary) {
             } else {
                 start_session(session, "gm-budget-check");
                 const std::string port = std::to_string(server.port());
-                const std::string capped_body = "const end = Date.now() + " + std::to_string(scaled(115000)) + "; let n = 0; while (Date.now() < end) { n += 1; } return { spun: n > 0 };";
-                const std::string spin_body = "const end = Date.now() + " + std::to_string(scaled(65000)) + "; let n = 0; while (Date.now() < end) { n += 1; } return { spun: n > 0 };";
-                const std::string leaf_body = "return await gm.fetch({ url: 'http://127.0.0.1:" + port + "/', timeoutMs: " + std::to_string(scaled(300000)) + " });";
+                const std::string capped_body = "const end = Date.now() + " + std::to_string(budget(115000)) + "; let n = 0; while (Date.now() < end) { n += 1; } return { spun: n > 0 };";
+                const std::string spin_body = "const end = Date.now() + " + std::to_string(budget(65000)) + "; let n = 0; while (Date.now() < end) { n += 1; } return { spun: n > 0 };";
+                const std::string leaf_body = "return await gm.fetch({ url: 'http://127.0.0.1:" + port + "/', timeoutMs: " + std::to_string(budget(300000)) + " });";
                 const std::string match_body = "return await gm.fetch({ url: 'http://127.0.0.1:" + port + "/fast', match: '(a+)+$', timeoutMs: " + std::to_string(fetch_ms) + " });";
                 const std::string timeout_body = "return await gm.fetch({ url: 'http://127.0.0.1:" + port + "/', timeoutMs: " + std::to_string(fetch_ms) + " });";
                 auto spin = std::async(std::launch::async, [&] {
-                    return run_timed(session, json::Object{{"format", "esm"}, {"timeoutMs", scaled(100000)}, {"body", spin_body}});
+                    return run_timed(session, json::Object{{"format", "esm"}, {"timeoutMs", budget(100000)}, {"body", spin_body}});
                 });
                 auto leaf = std::async(std::launch::async, [&] {
-                    return run_timed(session, json::Object{{"format", "esm"}, {"timeoutMs", scaled(400000)}, {"body", leaf_body}});
+                    return run_timed(session, json::Object{{"format", "esm"}, {"timeoutMs", budget(400000)}, {"body", leaf_body}});
                 });
                 auto capped = std::async(std::launch::async, [&] {
                     return run_timed(session, json::Object{{"format", "esm"}, {"timeoutMs", 300000}, {"body", capped_body}});
@@ -101,19 +106,19 @@ CheckResult check_run_code_budget(const std::string& binary) {
 
                 const json::Value spin_value = output_of(spin_run.reply);
                 if (!flag(spin_run.reply, "ok", true) || !absent(spin_run.reply, "background"))
-                    result.failures.push_back("js budget: a " + std::to_string(scaled(100000)) + " ms timeoutMs body moved to background or failed: " + json::dump(spin_run.reply).substr(0, 200));
-                if (spin_elapsed < scaled(64000)) result.failures.push_back("js budget: the " + std::to_string(scaled(65000)) + " ms body returned after " + std::to_string(spin_elapsed) + " ms");
+                    result.failures.push_back("js budget: a " + std::to_string(budget(100000)) + " ms timeoutMs body moved to background or failed: " + json::dump(spin_run.reply).substr(0, 200));
+                if (spin_elapsed < budget(64000)) result.failures.push_back("js budget: the " + std::to_string(budget(65000)) + " ms body returned after " + std::to_string(spin_elapsed) + " ms");
                 if (!flag(spin_value, "spun", true)) result.failures.push_back("js budget: the body returned " + json::dump(spin_value).substr(0, 200));
 
                 const std::string leaf_dump = json::dump(leaf_run.reply);
-                if (leaf_dump.find("passed its deadline of " + std::to_string(scaled(120000)) + " ms") != std::string::npos || leaf_dump.find("passed its deadline of " + std::to_string(scaled(60000)) + " ms") != std::string::npos)
+                if (leaf_dump.find("passed its deadline of " + std::to_string(budget(120000)) + " ms") != std::string::npos || leaf_dump.find("passed its deadline of " + std::to_string(budget(60000)) + " ms") != std::string::npos)
                     result.failures.push_back("leaf deadline: the old fixed limit cut the fetch leaf after " + std::to_string(leaf_elapsed) + " ms: " + leaf_dump.substr(0, 200));
                 if (leaf_elapsed < hold_ms) result.failures.push_back("leaf deadline: the server held the fetch for " + std::to_string(hold_ms) + " ms but the leaf returned after " + std::to_string(leaf_elapsed) + " ms");
                 if (!absent(leaf_run.reply, "background") || !number_is(output_of(leaf_run.reply), "status", 200))
                     result.failures.push_back("leaf deadline: expected status 200 in the foreground reply after " + std::to_string(leaf_elapsed) + " ms, got " + leaf_dump.substr(0, 200));
 
-                if (absent(capped_run.reply, "background") || capped_elapsed < scaled(95000) || capped_elapsed >= scaled(115000))
-                    result.failures.push_back("foreground cap: a 300000 ms timeoutMs body that runs " + std::to_string(scaled(115000)) + " ms returned after " + std::to_string(capped_elapsed) + " ms without a background run: " + json::dump(capped_run.reply).substr(0, 200));
+                if (absent(capped_run.reply, "background") || capped_elapsed < budget(95000) || capped_elapsed >= budget(115000))
+                    result.failures.push_back("foreground cap: a 300000 ms timeoutMs body that runs " + std::to_string(budget(115000)) + " ms returned after " + std::to_string(capped_elapsed) + " ms without a background run: " + json::dump(capped_run.reply).substr(0, 200));
 
                 const json::Value match_value = output_of(matched_run.reply);
                 if (matched_elapsed >= 20000) result.failures.push_back("match bound: a " + std::to_string(fetch_ms) + " ms fetch with a catastrophic match returned after " + std::to_string(matched_elapsed) + " ms");
@@ -135,7 +140,7 @@ CheckResult check_run_code_budget(const std::string& binary) {
     std::error_code ignored;
     fs::remove_all(sandbox, ignored);
     const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-    result.summary = "a " + std::to_string(scaled(115000)) + " ms body with timeoutMs 300000 became a background run at " + std::to_string(capped_elapsed) + " ms (the foreground cap); a " + std::to_string(scaled(65000)) + " ms JavaScript body with timeoutMs " + std::to_string(scaled(100000)) + " returned in " + std::to_string(spin_elapsed) +
+    result.summary = "a " + std::to_string(budget(115000)) + " ms body with timeoutMs 300000 became a background run at " + std::to_string(capped_elapsed) + " ms (the foreground cap); a " + std::to_string(budget(65000)) + " ms JavaScript body with timeoutMs " + std::to_string(budget(100000)) + " returned in " + std::to_string(spin_elapsed) +
                      " ms; a fetch leaf held for " + std::to_string(hold_ms) + " ms ended in " + std::to_string(leaf_elapsed) + " ms with no old fixed limit; a " + std::to_string(fetch_ms) +
                      " ms fetch with a catastrophic match timed out in " + std::to_string(matched_elapsed) + " ms in one attempt; a " + std::to_string(fetch_ms) + " ms fetch that timed out ended in " +
                      std::to_string(timed_out_elapsed) + " ms in one attempt (wall " + std::to_string(wall) + " s)";
