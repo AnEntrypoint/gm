@@ -20,6 +20,10 @@ else()
     file(SHA256 ${PROJECT_SOURCE_DIR}/tools/edgejs/pins.json GMNEW_EDGEJS_PINS_DIGEST)
     set(GMNEW_EDGEJS_FETCHED ${GMNEW_EDGEJS_ROOT}/fetched-${GMNEW_EDGEJS_PINS_DIGEST})
     if(NOT EXISTS ${GMNEW_EDGEJS_FETCHED})
+        find_program(GMNEW_EDGEJS_PATCH patch)
+        if(NOT GMNEW_EDGEJS_PATCH)
+            message(FATAL_ERROR "edge.js: tools/edgejs/fetch.py applies the pinned patches with patch, which is not on PATH; install patch, or set -DGMNEW_EDGEJS_DIR to a built edge.js tree")
+        endif()
         execute_process(
             COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tools/edgejs/fetch.py ${GMNEW_EDGEJS_STORE} ${GMNEW_EDGEJS_SRC}
             RESULT_VARIABLE GMNEW_EDGEJS_FETCH_RESULT)
