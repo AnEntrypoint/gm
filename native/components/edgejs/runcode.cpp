@@ -6,10 +6,14 @@
 #include <charconv>
 #include <cstddef>
 #include <exception>
+#if defined(__GNUC__) || defined(__clang__)
+#include <cxxabi.h>
+#endif
 #include <filesystem>
 #include <fstream>
 #include <optional>
 #include <string>
+#include <typeinfo>
 #include <vector>
 
 #include "engine.hpp"
@@ -285,7 +289,12 @@ deoxidene::Result<json::Value, std::string> run_body(VerbTable& verbs, std::stri
             } catch (const std::exception& err) {
                 reply = engine::failed_reply(err.what());
             } catch (...) {
+#if defined(__GNUC__) || defined(__clang__)
+                const std::type_info* thrown = abi::__cxa_current_exception_type();
+                reply = engine::failed_reply("the verb failed with a non-standard exception" + std::string(thrown != nullptr ? " of type " + std::string(thrown->name()) : std::string()));
+#else
                 reply = engine::failed_reply("the verb failed");
+#endif
             }
 #endif
             return json::dump(reply);
