@@ -67,7 +67,13 @@ CheckResult check_ship_push(const std::string& binary) {
     git(work, {"push", "-q", "-u", "origin", "main"});
     auto remote_head = [&] { return line(git(remote, {"rev-parse", "main"})); };
     auto local_head = [&] { return line(git(work, {"rev-parse", "HEAD"})); };
+    auto write_shards = [&](const std::string& commit) {
+        const std::string tree = line(git(work, {"rev-parse", commit + "^{tree}"}));
+        fs::create_directories(work / "build" / "release");
+        for (const char* index : {"1", "2"}) put(work / "build" / "release" / (std::string("phase-b-shard-") + index + "-of-2.pass"), commit + "\n" + tree + "\n");
+    };
     auto push = [&](const std::string& phase_b) {
+        write_shards(local_head());
         const auto outcome = proc::run({"env", "GM_SHIP_PHASE_B=" + phase_b, "GM_SHIP_CI_WAIT_MINUTES=0", tool.string(), "ship", "--push"}, work, {}, 120000);
         return outcome;
     };
@@ -149,6 +155,7 @@ CheckResult check_ship_push(const std::string& binary) {
         fs::remove(calls, ec);
     };
     auto push_with_ci = [&](const std::vector<std::string>& extra) {
+        write_shards(local_head());
         std::vector<std::string> argv{"env", "GM_SHIP_PHASE_B=true", "GM_SHIP_CI_ORIGIN_URL=https://github.com/example/gm.git", fake_path};
         argv.insert(argv.end(), extra.begin(), extra.end());
         argv.insert(argv.end(), {tool.string(), "ship", "--push"});
@@ -185,8 +192,16 @@ CheckResult check_ship_push(const std::string& binary) {
     std::tie(pending, waited_seconds) = push_with_ci({"GM_SHIP_CI_WAIT_MINUTES=1", "GM_SHIP_CI_POLL_SECONDS=1"});
     expect(pending.exit_code == 0 && pending.out.find("are green on " + sha) != std::string::npos, "GM_SHIP_CI_WAIT_MINUTES did not keep waiting until both runs were green: " + pending.out.substr(0, 500));
 
+    commit_file(work, "stale.txt", "stale\n");
+    const std::string fresh = local_head();
+    const std::string before_stale = remote_head();
+    write_shards(first);
+    const auto stale = proc::run({"env", "GM_SHIP_PHASE_B=true", "GM_SHIP_CI_WAIT_MINUTES=0", tool.string(), "ship", "--push"}, work, {}, 120000);
+    expect(stale.exit_code != 0 && stale.out.find("do not all name HEAD") != std::string::npos && remote_head() == before_stale, "a push with shard files that name an older commit was not refused: " + stale.out.substr(0, 300));
+    expect(fresh != first, "the stale-shard case did not run on a new HEAD");
+
     fs::remove_all(sandbox, ec);
-    result.summary = "ship --push in a scratch repo with a local bare remote pushes a new commit after Phase B on a tar copy and writes a marker for HEAD's tree id, reports CI as not applicable without GitHub, returns right after the push with the unconfirmed line (exit 2), the run ids and the gh command unless GM_SHIP_CI_WAIT_MINUTES asks for a wait, ends RED (exit 1) on a failed run, reuses a marker for the same tree, and refuses a red Phase B, a dirty tracked tree, a moved origin and a red gate without touching the remote";
+    result.summary = "ship --push in a scratch repo with a local bare remote pushes a new commit after Phase B on a tar copy and writes a marker for HEAD's tree id, reports CI as not applicable without GitHub, returns right after the push with the unconfirmed line (exit 2), the run ids and the gh command unless GM_SHIP_CI_WAIT_MINUTES asks for a wait, ends RED (exit 1) on a failed run, reuses a marker for the same tree, refuses a push whose shard files name an older commit, and refuses a red Phase B, a dirty tracked tree, a moved origin and a red gate without touching the remote";
     return result;
 }
 
