@@ -26,6 +26,10 @@
     {
       "file": "0002-threadsafe-functions-deliver-their-calls-on-the-loop.patch",
       "sha256": "6d6f8e2c6b74ba058c82508338dee2be1564d9eaa0c9dc61bcddc8e0e10eb5b8"
+    },
+    {
+      "file": "0003-openssl-target-arch-from-osx-architectures.patch",
+      "sha256": "bf73a583cf257870cbc238ef3416c620b8c60ad610790c0761a8222998ef321d"
     }
   ]
 }
