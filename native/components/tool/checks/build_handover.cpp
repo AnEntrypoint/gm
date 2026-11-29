@@ -303,7 +303,7 @@ void check_leaf_restart(CheckResult& result, const fs::path& sandbox, const fs::
     std::ofstream(leaves_dir / "probe.mjs") << "export const v = 2;\n";
     const json::Value waited = await_or_null(leaf, wait_in_flight, 60000);
     if (waited.find("result") == nullptr || json::dump(waited).find("restarted before it answered") != std::string::npos)
-        result.failures.push_back("a next_context wait in flight at a leaf restart must be answered, not abandoned: " + clipped(waited, 200));
+        result.failures.push_back("a next_context wait in flight at a leaf restart must be answered, not abandoned: " + clipped(waited, 200) + "; the session's stderr ends: " + tail_of(leaf.stderr_text(), 800));
     scaled_sleep(2000);
     if (children_of(leaf.pid()) == workers_before_skill) result.failures.push_back("a leaf change should restart the worker");
     leaf.stop();
