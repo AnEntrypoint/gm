@@ -121,9 +121,11 @@ CheckResult check_startup_attempts(const std::string& binary) {
 
             std::size_t crashy_retrying = 0;
             std::size_t crashy_exit = 0;
+            bool initial_done = false;
             for (const json::Value& event : events) {
                 if (text_at(event, "server") != "crashy") continue;
-                if (text_at(event, "state") == "retrying") ++crashy_retrying;
+                if (text_at(event, "state") == "failed") initial_done = true;
+                if (!initial_done && text_at(event, "state") == "retrying") ++crashy_retrying;
                 if (text_at(event, "reason") == "exited with code 128" || contains(error_of(event), "exited with code 128")) ++crashy_exit;
             }
             if (crashy_retrying != 2) result.failures.push_back("native: crashy retried twice: saw " + std::to_string(crashy_retrying) + " retrying events");
