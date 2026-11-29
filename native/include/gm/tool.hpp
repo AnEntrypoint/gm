@@ -139,6 +139,8 @@ std::vector<GateCheck> run_gate(const std::filesystem::path& root);
 int gate_command(const std::filesystem::path& root);
 int phase_b_command(const std::filesystem::path& root, const std::filesystem::path& build);
 std::optional<std::pair<int, int>> phase_b_shard();
+bool phase_b_shards_name(const std::filesystem::path& dir, const std::string& commit, const std::string& tree, int count);
+int shard_check_command(const std::filesystem::path& root, const std::filesystem::path& dir);
 
 extern const char* const kScratchMarker;
 extern const char* const kShipCopyMarkerSuffix;

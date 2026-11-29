@@ -65,6 +65,10 @@ bool shards_name(const fs::path& build, const std::string& commit, const std::st
 
 }
 
+bool phase_b_shards_name(const fs::path& dir, const std::string& commit, const std::string& tree, int count) {
+    return shards_name(dir, commit, tree, count);
+}
+
 std::optional<std::pair<int, int>> phase_b_shard() {
     const char* text = std::getenv("GM_PHASE_B_SHARD");
     if (text == nullptr || *text == '\0') return std::nullopt;

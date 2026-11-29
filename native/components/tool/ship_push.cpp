@@ -24,6 +24,7 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr int kDefaultCiWaitMinutes = 0;
+constexpr int kPhaseBShards = 2;
 constexpr int kRunIdSettleSeconds = 30;
 constexpr std::uintmax_t kMinFreeGb = 4;
 
@@ -46,6 +47,11 @@ bool origin_main_contains_head(const fs::path& root) {
 }
 
 fs::path marker_path(const fs::path& root) { return root / "build" / "release" / "phase-b.pass"; }
+
+fs::path shard_directory(const fs::path& root) {
+    const char* given = std::getenv("GM_SHIP_SHARD_DIR");
+    return given != nullptr && *given != '\0' ? fs::path(given) : marker_path(root).parent_path();
+}
 
 bool marker_names_tree(const fs::path& root, const std::string& tree) {
     std::ifstream in(marker_path(root));
@@ -294,6 +300,11 @@ int ship_push(const fs::path& root) {
         std::printf("refused: origin main moved during Phase B; HEAD %s is not on top of it; nothing pushed, nothing forced\n", commit.c_str());
         return 1;
     }
+    const fs::path shards = shard_directory(root);
+    if (!phase_b_shards_name(shards, commit, tree, kPhaseBShards)) {
+        std::printf("refused: the %d shard files phase-b-shard-k-of-%d.pass in %s do not all name HEAD %s; nothing pushed\n", kPhaseBShards, kPhaseBShards, shards.string().c_str(), commit.c_str());
+        return 1;
+    }
     const auto pushed = run_in(root, {"env", "GM_TOOL=" + proc::current_executable().string(), "git", "push", "-q", "origin", "main"});
     if (!succeeded(pushed)) {
         std::printf("refused: git push failed; nothing was forced\n%s", pushed.err.substr(0, 400).c_str());
@@ -301,6 +312,18 @@ int ship_push(const fs::path& root) {
     }
     std::printf("PUSHED %s\n", commit.c_str());
     return ci_after_push(root, commit);
+}
+
+int shard_check_command(const fs::path& root, const fs::path& dir) {
+    const std::string commit = git_line(root, {"rev-parse", "HEAD"});
+    const std::string tree = git_line(root, {"rev-parse", "HEAD^{tree}"});
+    if (commit.empty() || tree.empty()) return 1;
+    if (!phase_b_shards_name(dir, commit, tree, kPhaseBShards)) {
+        std::printf("refused: the %d shard files phase-b-shard-k-of-%d.pass in %s do not all name HEAD %s\n", kPhaseBShards, kPhaseBShards, dir.string().c_str(), commit.c_str());
+        return 1;
+    }
+    std::printf("shard files in %s all name HEAD %s\n", dir.string().c_str(), commit.c_str());
+    return 0;
 }
 
 }

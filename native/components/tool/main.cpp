@@ -143,6 +143,7 @@ int main(int argc, char** argv) {
     }
     if (command == "ship") return gm::tool::ship_command(root, std::vector<std::string>(args.begin() + 1, args.end()));
     if (command == "pre-push") return gm::tool::pre_push_command(root);
+    if (command == "shard-check" && args.size() == 2) return gm::tool::shard_check_command(root, std::filesystem::absolute(args[1]));
     if (command == "red-report") return gm::tool::red_report_command(root, std::vector<std::string>(args.begin() + 1, args.end()));
     if (command == "installed") return gm::tool::installed_command(root);
     if (command == "package") return gm::tool::package_command(root, args);

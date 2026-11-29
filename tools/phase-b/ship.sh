@@ -23,5 +23,5 @@ done
 for shard in 1 2; do
   [ "$(head -n 1 "$BUILD/phase-b-shard-$shard-of-2.pass" 2>/dev/null)" = "$(git rev-parse HEAD)" ] || { echo "SHIP_PART shard $shard does not name HEAD"; exit 1; }
 done
-GATE_TREE=$TREE GM_PHASE_B_ELSEWHERE="$TIMING" GM_PHASE_B_ONLY="$COPY" part gm-ship "$BUILD/native/components/tool/gm-tool" ship --push
+GM_SHIP_SHARD_DIR="$BUILD" GATE_TREE=$TREE GM_PHASE_B_ELSEWHERE="$TIMING" GM_PHASE_B_ONLY="$COPY" part gm-ship "$BUILD/native/components/tool/gm-tool" ship --push
 echo SHIP_PARTS_DONE 0
