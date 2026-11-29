@@ -26,7 +26,7 @@ public:
     std::optional<std::string> connect(bool again, bool single_attempt = false);
     const ServerSpec& spec() const;
     std::vector<json::Value> tools() const;
-    json::Value call_tool(const std::string& tool, const json::Value& args);
+    json::Value call_tool(const std::string& tool, const json::Value& args, bool single_attempt = false);
     void preload_tools(std::vector<json::Value> tools);
     bool preloaded() const { return preloaded_; }
     void stop();

@@ -403,9 +403,9 @@ void StdioClient::preload_tools(std::vector<json::Value> tools) {
     preloaded_ = true;
 }
 
-json::Value StdioClient::call_tool(const std::string& tool, const json::Value& args) {
+json::Value StdioClient::call_tool(const std::string& tool, const json::Value& args, bool single_attempt) {
     std::shared_lock use(use_);
-    if (auto error = connect(true)) return failure("MCP server " + core_->spec.name + " is not running: " + *error);
+    if (auto error = connect(true, single_attempt)) return failure("MCP server " + core_->spec.name + " is not running: " + *error);
     const std::shared_ptr<Session> session = current(core_);
     if (!session) return failure("MCP server " + core_->spec.name + " is not running");
     mcp::protocol::Json params = mcp::protocol::Json::object();

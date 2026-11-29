@@ -107,6 +107,10 @@ std::int64_t remaining_ms(const Health& entry) {
     return std::max<std::int64_t>(0, left);
 }
 
+std::string down_text(const std::string& server, const Health& entry) {
+    return "MCP server " + server + " is not running: " + entry.error + "; gm retries it, the next try in " + std::to_string(remaining_ms(entry)) + " ms";
+}
+
 std::optional<std::vector<json::Value>> read_tool_cache(const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary);
     if (!in) return std::nullopt;
@@ -213,10 +217,27 @@ struct McpVerbs::Impl {
     std::optional<std::string> down_reason(std::string_view name) {
         std::lock_guard lock(mutex);
         for (const auto& [server, entry] : health) {
-            if (!name.starts_with(verb_prefix(server))) continue;
-            return "MCP server " + server + " is not running: " + entry.error + "; gm retries it, the next try in " + std::to_string(remaining_ms(entry)) + " ms";
+            if (name.starts_with(verb_prefix(server))) return down_text(server, entry);
         }
         return std::nullopt;
+    }
+
+    json::Value invoke(StdioClient* client, const std::string& tool, const json::Value& args) {
+        const std::string server = client->spec().name;
+        bool down = false;
+        {
+            std::lock_guard lock(mutex);
+            const auto found = health.find(server);
+            if (found != health.end()) {
+                if (remaining_ms(found->second) > 0) {
+                    json::Value reply;
+                    reply.set("ok", false).set("error", down_text(server, found->second));
+                    return reply;
+                }
+                down = true;
+            }
+        }
+        return client->call_tool(tool, args.is_null() ? json::Value(json::Object{}) : args, down);
     }
 
     void cache_discovered() const {
@@ -358,7 +379,7 @@ json::Value McpVerbs::call(std::string_view name, const json::Value& args) {
         reply.set("ok", false).set("error", impl_->down_reason(name).value_or("unknown tool: " + std::string(name)));
         return reply;
     }
-    return client->call_tool(tool, args.is_null() ? json::Value(json::Object{}) : args);
+    return impl_->invoke(client, tool, args);
 }
 
 json::Value McpVerbs::call_sibling(std::string_view sibling, std::string_view tool, const json::Value& args) {
@@ -373,7 +394,7 @@ json::Value McpVerbs::call_sibling(std::string_view sibling, std::string_view to
         reply.set("ok", false).set("error", "unknown tool: " + std::string(sibling));
         return reply;
     }
-    return client->call_tool(std::string(tool), args.is_null() ? json::Value(json::Object{}) : args);
+    return impl_->invoke(client, std::string(tool), args);
 }
 
 void McpVerbs::wait_for(std::string_view name) const {
