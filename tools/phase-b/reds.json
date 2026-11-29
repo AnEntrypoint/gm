@@ -498,7 +498,7 @@
  },
  {
   "id": "red-run-code-watchdog",
-  "witness": "check-run-code-budget",
+  "witness": "check-run-code-lifetime",
   "file": "native/components/edgejs/engine.cpp",
   "edits": [
    {
