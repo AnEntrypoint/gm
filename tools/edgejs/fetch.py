@@ -27,12 +27,15 @@ def apply_patches(source, patches):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
         if digest != entry["sha256"]:
             sys.exit("edgejs patch %s has sha256 %s, the pin says %s" % (entry["file"], digest, entry["sha256"]))
-        reversed_already = subprocess.run(["patch", "-p1", "-R", "--dry-run", "-s", "-i", path], cwd=source, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
-        if reversed_already:
-            print("already applied %s" % entry["file"])
+        forward = subprocess.run(["patch", "-p1", "--dry-run", "-s", "-i", path], cwd=source, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+        if forward:
+            subprocess.run(["patch", "-p1", "-s", "-i", path], cwd=source, check=True)
+            print("applied %s" % entry["file"])
             continue
-        subprocess.run(["patch", "-p1", "-s", "-i", path], cwd=source, check=True)
-        print("applied %s" % entry["file"])
+        reversed_already = subprocess.run(["patch", "-p1", "-R", "--dry-run", "-s", "-i", path], cwd=source, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+        if not reversed_already:
+            sys.exit("edgejs patch %s applies to neither the pinned source nor its patched form" % entry["file"])
+        print("already applied %s" % entry["file"])
 
 
 def fetch(store, source):
