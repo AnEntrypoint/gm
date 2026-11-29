@@ -52,8 +52,8 @@ std::string close_code(const std::string& url) {
     return "(async () => { const page = context.pages().find((p) => p.url() === '" + url + "'); if (page && !page.isClosed()) await page.close(); return 'WITNESS closed=' + (!page || page.isClosed()); })()";
 }
 
-std::string page_server_command(int port) {
-    return "node -e \"require('http').createServer((q, s) => { s.writeHead(200, { 'content-type': 'text/html', 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp' }); s.end('<!doctype html><title>first open</title>'); }).listen(" + std::to_string(port) + ", '127.0.0.1')\" </dev/null >/dev/null 2>&1 & echo $!";
+std::string page_server_script(int port) {
+    return "require('http').createServer((q, s) => { s.writeHead(200, { 'content-type': 'text/html', 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp' }); s.end('<!doctype html><title>first open</title>'); }).listen(" + std::to_string(port) + ", '127.0.0.1'); process.stdin.resume(); process.stdin.on('end', () => process.exit(0));";
 }
 
 std::string outside_browser_command(const std::string& chromium, const fs::path& profile, int port) {
@@ -164,6 +164,7 @@ CheckResult check_browser_first_open(const std::string& binary) {
     summary << "Chromium " << (chromium.empty() ? std::string("none") : chromium) << "; ";
     const std::string page_url = "http://127.0.0.1:" + std::to_string(page_port) + "/";
     std::vector<Owned> roots;
+    std::shared_ptr<proc::Child> page_server;
     const fs::path foreign = fs::temp_directory_path() / ("gm-foreign-gate-" + std::to_string(stamp % 1000000));
     fs::create_directories(foreign);
     proc::SpawnOptions foreign_options(foreign);
@@ -172,6 +173,38 @@ CheckResult check_browser_first_open(const std::string& binary) {
     const std::shared_ptr<proc::Child> foreign_gate = foreign_spawned ? *foreign_spawned : nullptr;
     const long long foreign_pid = foreign_gate ? foreign_gate->pid() : 0;
     if (foreign_pid <= 0) failures.push_back("could not start the stand-in gate of another project");
+
+    auto stop_everything = [&] {
+        for (const long long pid : processes_mentioning(sandbox.string())) roots.push_back(own(pid));
+        std::vector<long long> live;
+        for (const Owned& root : roots) {
+            if (still_ours(root)) live.push_back(root.pid);
+        }
+        const auto tree = process_tree(live);
+        kill_processes(tree);
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        const auto survivors = alive_of(tree);
+        if (!survivors.empty()) {
+            std::string ids;
+            for (const long long pid : survivors) ids += (ids.empty() ? "" : " ") + std::to_string(pid);
+            failures.push_back(std::to_string(survivors.size()) + " process(es) started by this check are still alive: " + ids);
+        }
+        if (foreign_gate) {
+            const bool survived = !alive_of({foreign_pid}).empty();
+            summary << "; a gate of another project survived " << (survived ? "true" : "false");
+            if (!survived) failures.push_back("this check stopped a gate that another project started");
+            foreign_gate->kill();
+        }
+        std::error_code ignored;
+        fs::remove_all(foreign, ignored);
+        fs::remove_all(sandbox, ignored);
+    };
+    struct Teardown {
+        std::function<void()> run;
+        ~Teardown() {
+            if (run) run();
+        }
+    } teardown{stop_everything};
 
     const char* real_home = std::getenv("HOME");
     const fs::path installed_pw = fs::path(real_home == nullptr ? "" : real_home) / ".gmnew" / "pw";
@@ -188,7 +221,14 @@ CheckResult check_browser_first_open(const std::string& binary) {
     if (failures.empty()) {
         write_ports(workspace, gate_port, debug_port);
         write_ports(adopt_workspace, adopt_gate_port, adopt_debug_port);
-        roots.push_back(own(first_number(proc::run({"sh", "-c", page_server_command(page_port)}, sandbox, {}, 20000).out, "([0-9]+)")));
+        const auto spawned_page = proc::Child::spawn({"node", "-e", page_server_script(page_port)}, proc::SpawnOptions(sandbox));
+        page_server = spawned_page ? *spawned_page : nullptr;
+        if (!page_server) {
+            failures.push_back("could not start the page server on port " + std::to_string(page_port));
+        } else {
+            roots.push_back(own(page_server->pid()));
+            if (!wait_until([&] { return listening(page_port); }, 20)) failures.push_back("the page server did not listen on port " + std::to_string(page_port));
+        }
 
         const auto started = proc::run({"env", "HOME=" + sandbox.string(), "PLAYWRITER_PROJECT_DIR=" + workspace.string(), "PLAYWRITER_TELEMETRY=0", idle_assignment, browser_assignment, "node", launcher.string(), "start"}, workspace, {}, 120000);
         if (!started.started || started.exit_code != 0 || started.err.find("browser ready") == std::string::npos) failures.push_back("start did not report a ready browser: " + started.err.substr(0, 300));
@@ -298,29 +338,8 @@ CheckResult check_browser_first_open(const std::string& binary) {
         }
     }
 
-    for (const long long pid : processes_mentioning(sandbox.string())) roots.push_back(own(pid));
-    std::vector<long long> live;
-    for (const Owned& root : roots) {
-        if (still_ours(root)) live.push_back(root.pid);
-    }
-    const auto tree = process_tree(live);
-    kill_processes(tree);
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
-    const auto survivors = alive_of(tree);
-    if (!survivors.empty()) {
-        std::string ids;
-        for (const long long pid : survivors) ids += (ids.empty() ? "" : " ") + std::to_string(pid);
-        failures.push_back(std::to_string(survivors.size()) + " process(es) started by this check are still alive: " + ids);
-    }
-    if (foreign_gate) {
-        const bool survived = !alive_of({foreign_pid}).empty();
-        summary << "; a gate of another project survived " << (survived ? "true" : "false");
-        if (!survived) failures.push_back("this check stopped a gate that another project started");
-        foreign_gate->kill();
-    }
-    std::error_code ignored;
-    fs::remove_all(foreign, ignored);
-    fs::remove_all(sandbox, ignored);
+    teardown.run = nullptr;
+    stop_everything();
     result.summary = summary.str();
     return result;
 }
