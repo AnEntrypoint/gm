@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cerrno>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iostream>
@@ -218,7 +219,9 @@ bool Relay::spawn_worker(Lock&) {
         argv.insert(argv.end(), {"--restart-reason", handover_reason_});
         handover_reason_.clear();
     }
-    auto spawned = Child::spawn(argv, options_.worker_cwd);
+    proc::SpawnOptions spawn_options(options_.worker_cwd);
+    if (std::getenv("MALLOC_ARENA_MAX") == nullptr) spawn_options.env.emplace_back("MALLOC_ARENA_MAX", "1");
+    auto spawned = Child::spawn(argv, spawn_options);
     if (!spawned) {
         failure_ = "the worker did not start (" + spawned.error() + ")";
         return false;
