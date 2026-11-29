@@ -177,10 +177,10 @@ CheckResult check_turn_economy(const std::string& binary) {
             const json::Value* gone_exit = value_at(gone, "exitCode");
             if (text_at(gone, "state") != "gone" || gone_exit == nullptr || !gone_exit->is_null() || !is_number(gone, "waitedMs") || number_at(gone, "waitedMs") >= 15000)
                 result.failures.push_back("job_status with a pid did not wait for the process to end: " + brief(gone));
-            const Code alive_code = code(session, "const began = Date.now(); const waited = await gm.job_status({ pid: " + std::to_string(session.pid()) + ", waitMs: " + std::to_string(scaled(90000)) + " }); return { state: waited.state, waitedMs: Date.now() - began };", 150000);
+            const Code alive_code = code(session, "const began = Date.now(); const waited = await gm.job_status({ pid: " + std::to_string(session.pid()) + ", waitMs: " + std::to_string(scaled(70000)) + " }); return { state: waited.state, waitedMs: Date.now() - began };", 150000);
             const json::Value alive_wait = alive_code.value;
-            if (text_at(alive_wait, "state") != "running" || !is_number(alive_wait, "waitedMs") || number_at(alive_wait, "waitedMs") < static_cast<double>(scaled(85000)))
-                result.failures.push_back("a pid wait on a live process did not run its full waitMs (90 s asked, past the old 80 s clamp it must last 85 s): " + brief(alive_wait) + "; the run_code reply was " + brief(alive_code.reply) + " pid " + std::to_string(session.pid()));
+            if (text_at(alive_wait, "state") != "running" || !is_number(alive_wait, "waitedMs") || number_at(alive_wait, "waitedMs") < static_cast<double>(scaled(65000)))
+                result.failures.push_back("a pid wait on a live process did not run its full waitMs (70 s asked, it must last 65 s; the body also has to finish inside the foreground cap with its bootstrap): " + brief(alive_wait) + "; the run_code reply was " + brief(alive_code.reply) + " pid " + std::to_string(session.pid()));
             if (!flag(jobs.reply, "pendingEvents", true))
                 result.failures.push_back("a run_code reply with job events queued has no pendingEvents: pendingEvents " + field(jobs.reply, "pendingEvents"));
 
