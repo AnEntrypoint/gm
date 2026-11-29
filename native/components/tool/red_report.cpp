@@ -1,5 +1,6 @@
 #include "gm/tool.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -61,13 +62,21 @@ int red_report_command(const fs::path& root, const std::vector<std::string>& arg
     const std::vector<std::string> log_lines = lines_of(read_whole(log_file));
     std::vector<std::string> failed;
     std::set<std::string> seen;
+    std::set<std::string> rescued;
+    const std::string head = "phase-b: ";
+    const std::string rescue_phrase = " passed alone after failing in the pool";
     for (const std::string& line : log_lines) {
-        const std::string head = "phase-b: ";
+        if (line.compare(0, head.size(), head) != 0) continue;
+        if (const auto at_rescue = line.find(rescue_phrase); at_rescue != std::string::npos) {
+            rescued.insert(line.substr(head.size(), at_rescue - head.size()));
+            continue;
+        }
         const auto at = line.find(" FAILED ");
-        if (line.compare(0, head.size(), head) != 0 || at == std::string::npos) continue;
+        if (at == std::string::npos) continue;
         const std::string name = line.substr(head.size(), at - head.size());
         if (seen.insert(name).second) failed.push_back(name);
     }
+    failed.erase(std::remove_if(failed.begin(), failed.end(), [&](const std::string& name) { return rescued.count(name) > 0; }), failed.end());
     const std::string commits = trim_trailing(git_output(root, {"log", "-" + std::to_string(kCandidateCommits), "--format=%h %an <%ae> %s"}).value_or("(git log unavailable)"));
     const std::string tip = trim_trailing(git_output(root, {"log", "-1", "--format=%h %an <%ae>: %s"}).value_or("(git log unavailable)"));
     std::ostringstream report;
