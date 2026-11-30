@@ -21,6 +21,10 @@ std::string seconds(std::int64_t ms) {
     return std::format("{}", static_cast<double>(ms) / 1000.0);
 }
 
+std::int64_t gm_scaled(std::int64_t ms) {
+    return std::max<std::int64_t>(1, ms / 10);
+}
+
 struct Timed {
     long long elapsed = -1;
     json::Value reply;
@@ -70,38 +74,38 @@ CheckResult check_run_code_progress(const std::string& binary) {
             initialize_session(session, "gm-progress-check");
             session.rpc("resources/read", json::Object{{"uri", "skill://gm/SKILL.md"}});
 
-            const std::string tick_body = "return await gm.run_shell({ command: 'sleep " + seconds(scaled(15000)) + "; echo ticked', timeoutMs: 20000 });";
-            const Timed ticks = run_timed(session, json::Object{{"format", "esm"}, {"timeoutMs", scaled(60000)}, {"body", tick_body}}, kToken);
+            const std::string tick_body = "return await gm.run_shell({ command: 'sleep " + seconds(gm_scaled(15000)) + "; echo ticked', timeoutMs: 20000 });";
+            const Timed ticks = run_timed(session, json::Object{{"format", "esm"}, {"timeoutMs", gm_scaled(60000)}, {"body", tick_body}}, kToken);
             const json::Value tick_value = output_value(ticks.reply);
             if (!flag(ticks.reply, "ok", true) || !absent(ticks.reply, "background"))
                 result.failures.push_back("foreground: expected a foreground reply, got " + json::dump(ticks.reply).substr(0, 200));
-            if (ticks.elapsed < scaled(14000))
-                result.failures.push_back("foreground: returned after " + std::to_string(ticks.elapsed) + " ms, expected the " + std::to_string(scaled(15000)) + " ms body to run to its end");
+            if (ticks.elapsed < gm_scaled(14000))
+                result.failures.push_back("foreground: returned after " + std::to_string(ticks.elapsed) + " ms, expected the " + std::to_string(gm_scaled(15000)) + " ms body to run to its end");
             if (text_at(tick_value, "output").find("ticked") == std::string::npos)
                 result.failures.push_back("foreground: output was " + json::dump(tick_value).substr(0, 200));
             const std::vector<json::Value> notes = session.notes();
             const std::vector<double> own = progress_of(notes, kToken);
             own_count = own.size();
             if (own.empty())
-                result.failures.push_back("progress: no notifications/progress with progressToken tick-1 arrived during the " + std::to_string(scaled(15000)) + " ms body (three tick intervals of " +
-                                          std::to_string(scaled(5000)) + " ms)");
+                result.failures.push_back("progress: no notifications/progress with progressToken tick-1 arrived during the " + std::to_string(gm_scaled(15000)) + " ms body (three tick intervals of " +
+                                          std::to_string(gm_scaled(5000)) + " ms)");
             bool increasing = true;
             for (std::size_t i = 1; i < own.size(); ++i) increasing = increasing && own[i] > own[i - 1];
             if (!increasing) result.failures.push_back("progress: progress values must increase");
 
-            const std::string short_body = "return await gm.run_shell({ command: 'sleep " + seconds(scaled(60000)) + "; echo late', timeoutMs: 10000 });";
-            const Timed brief = run_timed(session, json::Object{{"format", "esm"}, {"timeoutMs", scaled(2000)}, {"body", short_body}});
+            const std::string short_body = "return await gm.run_shell({ command: 'sleep " + seconds(gm_scaled(60000)) + "; echo late', timeoutMs: 10000 });";
+            const Timed brief = run_timed(session, json::Object{{"format", "esm"}, {"timeoutMs", gm_scaled(2000)}, {"body", short_body}});
             const json::Value* background = value_at(brief.reply, "background");
             if (background == nullptr || !background->is_string() || text_at(brief.reply, "state") != "running")
-                result.failures.push_back("budget: a " + std::to_string(scaled(2000)) + " ms timeoutMs call should move to background, got " + json::dump(brief.reply).substr(0, 200));
+                result.failures.push_back("budget: a " + std::to_string(gm_scaled(2000)) + " ms timeoutMs call should move to background, got " + json::dump(brief.reply).substr(0, 200));
 
-            const std::string longer_body = "return await gm.run_shell({ command: 'sleep " + seconds(scaled(4000)) + "; echo inside', timeoutMs: 10000 });";
-            const Timed longer = run_timed(session, json::Object{{"format", "esm"}, {"timeoutMs", scaled(30000)}, {"body", longer_body}});
+            const std::string longer_body = "return await gm.run_shell({ command: 'sleep " + seconds(gm_scaled(4000)) + "; echo inside', timeoutMs: 10000 });";
+            const Timed longer = run_timed(session, json::Object{{"format", "esm"}, {"timeoutMs", gm_scaled(30000)}, {"body", longer_body}});
             const json::Value longer_value = output_value(longer.reply);
             if (!flag(longer.reply, "ok", true) || !absent(longer.reply, "background"))
-                result.failures.push_back("budget: a " + std::to_string(scaled(30000)) + " ms timeoutMs call moved to background: " + json::dump(longer.reply).substr(0, 200));
+                result.failures.push_back("budget: a " + std::to_string(gm_scaled(30000)) + " ms timeoutMs call moved to background: " + json::dump(longer.reply).substr(0, 200));
             if (text_at(longer_value, "output").find("inside") == std::string::npos)
-                result.failures.push_back("budget: a " + std::to_string(scaled(30000)) + " ms timeoutMs call returned " + json::dump(longer_value).substr(0, 200));
+                result.failures.push_back("budget: a " + std::to_string(gm_scaled(30000)) + " ms timeoutMs call returned " + json::dump(longer_value).substr(0, 200));
         }
         session.stop();
     }
@@ -110,8 +114,8 @@ CheckResult check_run_code_progress(const std::string& binary) {
     std::error_code ignored;
     fs::remove_all(sandbox, ignored);
     const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-    result.summary = std::to_string(scaled(15000)) + " ms foreground body gave " + std::to_string(own_count) + " progress notice(s); a " + std::to_string(scaled(2000)) +
-                     " ms budget backgrounded while its " + std::to_string(scaled(60000)) + " ms body was still running; a " + std::to_string(scaled(30000)) +
+    result.summary = std::to_string(gm_scaled(15000)) + " ms foreground body gave " + std::to_string(own_count) + " progress notice(s); a " + std::to_string(gm_scaled(2000)) +
+                     " ms budget backgrounded while its " + std::to_string(gm_scaled(60000)) + " ms body was still running; a " + std::to_string(gm_scaled(30000)) +
                      " ms budget returned foreground (wall " + std::to_string(wall) + " s)";
     return result;
 }
