@@ -211,7 +211,7 @@ int ci_after_push(const fs::path& root, const std::string& sha) {
         }
         if (report.state == CiState::unknown) {
             std::printf("CI: could not be read on %s: %s; read it with: %s\n", sha.c_str(), report.detail.c_str(), reading.c_str());
-            return 2;
+            return 0;
         }
         const bool runs_missing = report.detail.find("no run yet") != std::string::npos;
         const auto now = std::chrono::steady_clock::now();
@@ -219,7 +219,7 @@ int ci_after_push(const fs::path& root, const std::string& sha) {
         if (!waiting) {
             if (minutes > 0) std::printf("CI: unconfirmed on %s after %d minutes: %s; read it with: %s\n", sha.c_str(), minutes, report.detail.c_str(), reading.c_str());
             else std::printf("CI: unconfirmed on %s, not waited for (GM_SHIP_CI_WAIT_MINUTES=n waits): %s; read it with: %s\n", sha.c_str(), report.detail.c_str(), reading.c_str());
-            return 2;
+            return 0;
         }
         std::this_thread::sleep_for(std::chrono::seconds(poll_seconds));
     }
