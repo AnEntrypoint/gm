@@ -30,6 +30,10 @@
     {
       "file": "0003-openssl-target-arch-from-osx-architectures.patch",
       "sha256": "bf73a583cf257870cbc238ef3416c620b8c60ad610790c0761a8222998ef321d"
+    },
+    {
+      "file": "0004-free-retired-platform-states.patch",
+      "sha256": "b611a414e1cae6e04ab2ce1759a4481cf52b95c563e095d44957250ed561eb00"
     }
   ]
 }

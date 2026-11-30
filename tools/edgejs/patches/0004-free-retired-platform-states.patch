@@ -1,0 +1,52 @@
+--- a/src/edge_runtime_platform_v8.cc
++++ b/src/edge_runtime_platform_v8.cc
+@@ -99,10 +99,12 @@
+ 
+   std::atomic<bool> cleanup_started {false};
+   uint32_t pending_handle_closes = 0;
++  bool retired = false;
+ };
+ 
+ std::mutex g_retired_platform_states_mutex;
+ std::vector<std::unique_ptr<PlatformTaskState>> g_retired_platform_states;
++void MaybeDestroyState(PlatformTaskState* state);
+ 
+ size_t DrainForegroundTasksFromState(PlatformTaskState* state,
+                                      bool run_checkpoint,
+@@ -127,8 +129,12 @@
+       [](void* data) {
+         auto* state = static_cast<PlatformTaskState*>(data);
+         if (state == nullptr) return;
+-        std::lock_guard<std::mutex> lock(g_retired_platform_states_mutex);
+-        g_retired_platform_states.emplace_back(state);
++        {
++          std::lock_guard<std::mutex> lock(g_retired_platform_states_mutex);
++          state->retired = true;
++          g_retired_platform_states.emplace_back(state);
++        }
++        MaybeDestroyState(state);
+       });
+   return *created;
+ }
+@@ -154,7 +160,20 @@
+ }
+ 
+ void MaybeDestroyState(PlatformTaskState* state) {
+-  (void)state;
++  if (state == nullptr) return;
++  std::unique_ptr<PlatformTaskState> dead;
++  {
++    std::lock_guard<std::mutex> lock(g_retired_platform_states_mutex);
++    if (!state->retired || state->pending_handle_closes != 0 || state->foreground_async_initialized ||
++        !state->scheduled_foreground_tasks.empty()) {
++      return;
++    }
++    auto it = std::find_if(g_retired_platform_states.begin(), g_retired_platform_states.end(),
++                           [state](const std::unique_ptr<PlatformTaskState>& owned) { return owned.get() == state; });
++    if (it == g_retired_platform_states.end()) return;
++    dead = std::move(*it);
++    g_retired_platform_states.erase(it);
++  }
+ }
+ 
+ void RemoveScheduledForegroundTask(PlatformTaskState* state,
