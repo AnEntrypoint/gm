@@ -307,9 +307,9 @@ std::optional<std::string> install_playwriter_files(const fs::path& root) {
     if (auto error = apply_launcher_diffs(root, dir, wall)) return error;
     if (!fs::exists(dir / "node_modules", ec)) {
         if (auto error = playwriter_step("npm ci", {"npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"}, dir, 1200000, wall)) return error;
+        if (auto error = playwriter_step("patch-package", {"node", (dir / "node_modules" / "patch-package" / "index.js").string(), "--error-on-fail"}, dir, 300000, wall))
+            return error;
     }
-    if (auto error = playwriter_step("patch-package", {"node", (dir / "node_modules" / "patch-package" / "index.js").string(), "--error-on-fail"}, dir, 300000, wall))
-        return error;
     const std::vector<std::string> missing = playwriter_missing_hooks(dir);
     if (!missing.empty()) {
         std::string names;
@@ -356,6 +356,28 @@ void report_touched(const fs::path& root, const std::map<std::string, std::strin
     std::sort(touched.begin(), touched.end());
     std::cout << "files touched under " << root.string() << ": " << touched.size() << "\n";
     for (const std::string& path : touched) std::cout << "  " << (root / path).string() << "\n";
+}
+
+fs::path stable_binary(const fs::path& root) {
+    return root / "bin" / exe_name("gm");
+}
+
+std::optional<std::string> link_stable_binary(const fs::path& root) {
+    const fs::path bin = root / "bin";
+    const fs::path stable = stable_binary(root);
+    const fs::path build = root / "current" / exe_name("gm");
+    std::error_code ec;
+    fs::create_directories(bin, ec);
+    if (ec) return "cannot create " + bin.string() + ": " + ec.message();
+    fs::remove(stable, ec);
+    ec.clear();
+#if defined(_WIN32)
+    fs::copy_file(build, stable, fs::copy_options::overwrite_existing, ec);
+#else
+    fs::create_symlink(build, stable, ec);
+#endif
+    if (ec) return "cannot place " + stable.string() + ": " + ec.message();
+    return std::nullopt;
 }
 
 void print_server_entry(const HostArgs& args, const fs::path& exe) {
@@ -476,9 +498,13 @@ int install_local(const HostArgs& args, const fs::path& local) {
         std::cerr << "gm: install: " << *error << "\n";
         return 1;
     }
+    if (auto error = link_stable_binary(*root)) {
+        std::cerr << "gm: install: " << *error << "\n";
+        return 1;
+    }
     if (start_check(current / exe_name("gm"), version) != 0) return 1;
     report_touched(*root, before_marks);
-    print_server_entry(args, current / exe_name("gm"));
+    print_server_entry(args, stable_binary(*root));
     return 0;
 }
 
@@ -519,7 +545,9 @@ int run_uninstall_command(const HostArgs&) {
 
 int run_install_command(const HostArgs& args) {
     if (auto local = args.flag("--local")) return install_local(args, fs::absolute(*local));
-    print_server_entry(args, stable_executable(current_executable()));
+    const auto root = install_root();
+    const fs::path stable = root ? stable_binary(*root) : stable_executable(current_executable());
+    print_server_entry(args, fs::exists(stable) ? stable : stable_executable(current_executable()));
     std::cout << "files touched: 0\n";
     return 0;
 }
