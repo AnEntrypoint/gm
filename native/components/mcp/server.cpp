@@ -3637,6 +3637,10 @@ struct Server::State {
 
     void process(std::string_view line, std::uint64_t ticket, bool ordered) {
         Hold hold(*this, ticket, ordered);
+        auto fail = [&](const std::string& text) {
+            auto parsed = json::parse(line);
+            if (parsed && parsed->find("id")) emit(json::dump(error_reply(*parsed->find("id"), -32603, text)));
+        };
         try {
             if (s().ended && is_next_context_call(line) && !has_stored_next_context_reply(line) && reopen()) {
                 notify(object().set("jsonrpc", "2.0").set("method", "notifications/resources/list_changed"));
@@ -3651,9 +3655,12 @@ struct Server::State {
                     action();
                 }
             }
+        } catch (const std::runtime_error& err) {
+            fail(err.what());
         } catch (const std::exception& err) {
-            auto parsed = json::parse(line);
-            if (parsed && parsed->find("id")) emit(json::dump(error_reply(*parsed->find("id"), -32603, err.what())));
+            fail(err.what());
+        } catch (...) {
+            fail("the request failed");
         }
         {
             std::lock_guard guard(mu);
