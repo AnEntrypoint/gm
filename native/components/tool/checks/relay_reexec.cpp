@@ -212,7 +212,7 @@ CheckResult check_relay_reexec(const std::string& binary) {
         if (!reexec_at) result.failures.push_back("the relay never said it re-executed");
         if (!(reexec_after_update && *reexec_after_update < kReexecLimitMs))
             result.failures.push_back("the relay re-executed " + or_null(reexec_after_update) + " ms after the update while a " + std::to_string(kWaitMs) +
-                                      " ms next_context wait was in flight; the limit is " + std::to_string(kReexecLimitMs) + " ms; the relay said: " + line_with(session.stderr_text(), "re-executing the relay on the new build"));
+                                      " ms next_context wait was in flight; the limit is " + std::to_string(kReexecLimitMs) + " ms; the relay said: " + line_with(session.stderr_text(), "re-executing the relay on the new build") + "; held: " + line_with(session.stderr_text(), "re-executing is held") + "; waits: " + line_with(session.stderr_text(), "re-executing waits for"));
         const bool answered_by_resumed_relay = held && json::dump(*held).find("resumed after a restart") != std::string::npos;
         if (!(reexec_at && (answered_by_resumed_relay || (held_at && *reexec_at < *held_at))))
             result.failures.push_back("the relay re-executed only after the next_context wait had answered at " + or_null(wait_answered_after_send) + " ms after the send; " + line_with(session.stderr_text(), "re-executing is held") + "; the reply carried " + event_kinds(held) + ": " + answered_with);
