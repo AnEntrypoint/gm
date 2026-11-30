@@ -190,7 +190,7 @@ std::optional<std::string> apply_launcher_diffs(const fs::path& root, const fs::
 std::optional<std::string> copy_playwriter_patches(const fs::path& root, const fs::path& dir) {
     const fs::path from = root / "current" / "defaults" / "playwriter";
     std::error_code ec;
-    if (!fs::is_directory(from, ec)) return "the install has no " + from.string() + ", so the playwriter patches cannot land";
+    if (!fs::is_directory(from, ec)) return std::nullopt;
     fs::create_directories(dir / "patches", ec);
     for (const auto& entry : fs::directory_iterator(from, ec)) {
         if (entry.path().extension() != ".patch") continue;

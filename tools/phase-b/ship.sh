@@ -17,7 +17,7 @@ part() {
   [ "$code" = 0 ] || exit "$code"
 }
 GATE_TREE=$TREE-build part gm-ship-build sh -c "cmake --preset release -B $BUILD -DGMNEW_VERSION=$TREE-1 -DGMNEW_EDGEJS_DIR=$GMNEW_EDGEJS_DIR && cmake --build $BUILD -j3"
-GATE_TREE=$TREE-timing GATE_EXCLUSIVE=1 part gm-ship-timing sh -c "HOME=$SCRATCH/ship-timing-home $BUILD/native/components/host/gm install --local $BUILD --source . > /dev/null 2>&1; HOME=$SCRATCH/ship-timing-home GMNEW_AUTO_UPDATE=0 $BUILD/native/components/tool/gm-tool check $BUILD/native/components/host/gm $TIMING"
+GATE_TREE=$TREE-timing GATE_EXCLUSIVE=1 part gm-ship-timing sh -c "HOME=$SCRATCH/ship-timing-home $BUILD/native/components/host/gm install --local $BUILD --source . > $SCRATCH/ship-timing-install.log 2>&1 || exit 1; HOME=$SCRATCH/ship-timing-home GMNEW_AUTO_UPDATE=0 $BUILD/native/components/tool/gm-tool check $BUILD/native/components/host/gm $TIMING"
 GATE_TREE=$TREE-asan part gm-ship-asan sh -c "cmake --build build/asan --target gm gm-core -j2 && env -u LD_PRELOAD GMNEW_ASAN_PROBE=1 $BUILD/native/components/tool/gm-tool check build/asan/native/components/host/gm $ASAN"
 for shard in 1 2; do
   GATE_TREE=$TREE-shard$shard GM_PHASE_B_SHARD=$shard/2 GM_PHASE_B_ELSEWHERE="$TIMING $COPY $ASAN" part gm-ship-$shard "$BUILD/native/components/tool/gm-tool" phase-b "$BUILD"
