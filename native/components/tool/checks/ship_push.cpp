@@ -169,7 +169,7 @@ CheckResult check_ship_push(const std::string& binary) {
     std::string sha = local_head();
     reply("echo 'release in_progress 111 '\necho 'arm-diagnose queued 222 '\n");
     auto [pending, waited_seconds] = push_with_ci({});
-    expect(pending.exit_code == 2 && pending.out.find("CI: unconfirmed on " + sha) != std::string::npos, "the default push did not end with the unconfirmed CI line and exit 2: " + pending.out.substr(0, 500));
+    expect(pending.exit_code == 0 && pending.out.find("CI: unconfirmed on " + sha) != std::string::npos, "the default push did not end with the unconfirmed CI line and exit 0: " + pending.out.substr(0, 500));
     expect(pending.out.find("run 111") != std::string::npos && pending.out.find("run 222") != std::string::npos, "the unconfirmed CI line does not carry the run ids: " + pending.out.substr(0, 500));
     expect(pending.out.find("gh run list --commit " + sha + " --json name,status,conclusion,databaseId") != std::string::npos, "the unconfirmed CI line does not print the gh command that reads the result");
     expect(remote_head() == sha && waited_seconds < 20, "the default push waited for CI (" + std::to_string(waited_seconds) + " s) or did not push");
@@ -178,7 +178,7 @@ CheckResult check_ship_push(const std::string& binary) {
     sha = local_head();
     reply("if [ \"$1\" = 1 ]; then exit 0; fi\necho 'release in_progress 333 '\necho 'arm-diagnose in_progress 444 '\n");
     std::tie(pending, waited_seconds) = push_with_ci({"GM_SHIP_CI_POLL_SECONDS=1"});
-    expect(pending.exit_code == 2 && pending.out.find("run 333") != std::string::npos && pending.out.find("run 444") != std::string::npos, "runs that appear a second after the push were not waited for just long enough to name their ids: " + pending.out.substr(0, 500));
+    expect(pending.exit_code == 0 && pending.out.find("run 333") != std::string::npos && pending.out.find("run 444") != std::string::npos, "runs that appear a second after the push were not waited for just long enough to name their ids: " + pending.out.substr(0, 500));
 
     commit_file(work, "g.txt", "seven\n");
     sha = local_head();
@@ -201,7 +201,7 @@ CheckResult check_ship_push(const std::string& binary) {
     expect(fresh != first, "the stale-shard case did not run on a new HEAD");
 
     fs::remove_all(sandbox, ec);
-    result.summary = "ship --push in a scratch repo with a local bare remote pushes a new commit after Phase B on a tar copy and writes a marker for HEAD's tree id, reports CI as not applicable without GitHub, returns right after the push with the unconfirmed line (exit 2), the run ids and the gh command unless GM_SHIP_CI_WAIT_MINUTES asks for a wait, ends RED (exit 1) on a failed run, reuses a marker for the same tree, refuses a push whose shard files name an older commit, and refuses a red Phase B, a dirty tracked tree, a moved origin and a red gate without touching the remote";
+    result.summary = "ship --push in a scratch repo with a local bare remote pushes a new commit after Phase B on a tar copy and writes a marker for HEAD's tree id, reports CI as not applicable without GitHub, returns right after the push with the unconfirmed line (exit 0), the run ids and the gh command unless GM_SHIP_CI_WAIT_MINUTES asks for a wait, ends RED (exit 1) on a failed run, reuses a marker for the same tree, refuses a push whose shard files name an older commit, and refuses a red Phase B, a dirty tracked tree, a moved origin and a red gate without touching the remote";
     return result;
 }
 
