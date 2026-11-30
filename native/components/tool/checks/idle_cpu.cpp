@@ -90,7 +90,7 @@ Load load_while(Session& session, long long worker, long long serve_pid, const s
         measured = load_over(worker, serve_pid, kWindowMs);
     });
     const auto began = std::chrono::steady_clock::now();
-    const std::string reply = session.body(body);
+    const std::string reply = json::dump(envelope_of(tool_json(session, "run_code", json::Object{{"body", body}})));
     const double body_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
     measure.join();
     measured.body_seconds = body_seconds;
