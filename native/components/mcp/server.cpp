@@ -928,6 +928,8 @@ struct Server::State {
                     append_pending(target.run_dir, written->front());
                 } catch (const std::exception& err) {
                     std::cerr << "gm mcp: " << err.what() << '\n';
+                } catch (...) {
+                    std::cerr << "gm mcp: the event could not be written\n";
                 }
             }
         }
@@ -1363,6 +1365,8 @@ struct Server::State {
             result = exec(action);
         } catch (const std::exception& err) {
             result = object().set("ok", false).set("error", err.what());
+        } catch (...) {
+            result = object().set("ok", false).set("error", "the call failed");
         }
         if (tool == "run_code" && options.flush_job_events) options.flush_job_events();
         const Value* refused = result.find("refused");
@@ -3212,7 +3216,7 @@ struct Server::State {
             auto found = skill_file_of(uri);
             if (!found) return std::nullopt;
             return found->second.digest;
-        } catch (const std::exception&) {
+        } catch (...) {
             return std::nullopt;
         }
     }
@@ -3263,7 +3267,7 @@ struct Server::State {
         try {
             tools_sha = sha256_hex(json::dump(served_tools()));
             prompts_sha = sha256_hex(json::dump(prompts_list()));
-        } catch (const std::exception&) {
+        } catch (...) {
             return;
         }
         if (!announced_tools.empty() && tools_sha != announced_tools) {
@@ -3529,6 +3533,10 @@ struct Server::State {
             if (!request) return std::nullopt;
             append("error", object().set("method", method).set("code", -32603).set("message", err.what()));
             return error_reply(rpc_id, -32603, err.what());
+        } catch (...) {
+            if (!request) return std::nullopt;
+            append("error", object().set("method", method).set("code", -32603).set("message", "the request failed"));
+            return error_reply(rpc_id, -32603, "the request failed");
         }
     }
 
@@ -3569,7 +3577,7 @@ struct Server::State {
         if (is_method(line, "notifications/cancelled")) {
             try {
                 handle_line(line);
-            } catch (const std::exception&) {
+            } catch (...) {
             }
             return;
         }
@@ -3910,6 +3918,8 @@ public:
             }
         } catch (const std::exception& err) {
             result = object().set("ok", false).set("error", err.what());
+        } catch (...) {
+            result = object().set("ok", false).set("error", "the call failed");
         }
         job_->in_flight -= 1;
         job_->last_call_ms = Server::State::steady_ms();
