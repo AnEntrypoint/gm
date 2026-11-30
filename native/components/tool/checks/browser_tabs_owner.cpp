@@ -141,10 +141,10 @@ CheckResult check_browser_tabs_owner(const std::string& binary) {
             opening_beta.join();
             const std::string alpha_out = text_of(alpha_open, "output");
             const std::string beta_out = text_of(beta_open, "output");
-            expect(alpha_out.find("OPENED 2") != std::string::npos && alpha_out.find("at start 0 []") != std::string::npos &&
-                       alpha_out.find("at end ") != std::string::npos,
+            expect(alpha_out.find("OPENED 2") != std::string::npos && alpha_out.find("at start 1 [") != std::string::npos &&
+                       alpha_out.find("at end ") != std::string::npos && alpha_out.find("other runs hold ") != std::string::npos,
                    "alpha's open call did not report its census: " + alpha_out.substr(0, 300));
-            expect(beta_out.find("OPENED 2") != std::string::npos && beta_out.find("at end ") != std::string::npos,
+            expect(beta_out.find("OPENED 2") != std::string::npos && beta_out.find("at end ") != std::string::npos && beta_out.find("other runs hold ") != std::string::npos,
                    "beta's open call did not report its census: " + beta_out.substr(0, 300));
 
             step("collider: start a third serve on the same workspace and sandbox");
