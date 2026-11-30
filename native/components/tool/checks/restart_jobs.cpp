@@ -223,7 +223,13 @@ CheckResult check_restart_jobs(const std::string& binary) {
             const json::Value* restart_value = value_at(logs, "restart");
             if (restarts.empty()) result.failures.push_back("the log has no restart event: " + (restart_value != nullptr ? clip(*restart_value, 300) : std::string("undefined")));
             if (carried == 0) result.failures.push_back(std::string("the log has no carry-over event for ") + kJob + ": " + clip(json::Value(job_events), 300));
-            if (!killed_on_restart.empty()) result.failures.push_back(std::string("the log records ") + kJob + " killed with reason restart: " + clip(json::Value(killed_on_restart), 300));
+            if (!killed_on_restart.empty()) {
+                std::string refusals;
+                for (const json::Value& event : killed_on_restart) {
+                    if (const std::string why = text_at(event, "adoption"); !why.empty()) refusals += (refusals.empty() ? "" : "; ") + why;
+                }
+                result.failures.push_back(std::string("the log records ") + kJob + " killed with reason restart; the restarted worker refused to adopt it because: " + (refusals.empty() ? std::string("no reason was logged") : refusals) + "; events " + clip(json::Value(killed_on_restart), 300));
+            }
         }
         session.stop();
     }

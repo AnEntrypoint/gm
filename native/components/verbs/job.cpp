@@ -709,10 +709,11 @@ void JobTable::close(std::string_view reason) {
     flush_ended_locked();
 }
 
-bool JobTable::adopt_orphan(const std::string& name, const json::Value& status) {
+bool JobTable::adopt_orphan(const std::string& name, const json::Value& status, std::string& why) {
 #if defined(_WIN32)
     (void)name;
     (void)status;
+    (void)why;
     return false;
 #else
     {
@@ -720,11 +721,33 @@ bool JobTable::adopt_orphan(const std::string& name, const json::Value& status) 
         if (jobs_.contains(job_key(name))) return true;
     }
     const json::Value* pid = status.find("pid");
-    if (pid == nullptr || !pid->is_number()) return false;
+    if (pid == nullptr || !pid->is_number()) {
+        why = "the status has no pid";
+        return false;
+    }
     const int id = static_cast<int>(pid->as_number());
-    if (::kill(id, 0) == 0 || errno == EPERM) return runs_job(id, exit_file_of(name).string(), status) && adopt_job(name, status);
+    if (::kill(id, 0) == 0 || errno == EPERM) {
+        const std::string exit_file = exit_file_of(name).string();
+        if (!runs_job(id, exit_file, status)) {
+            const std::vector<std::string> argv = proc::command_of(id);
+            std::string joined;
+            for (const std::string& arg : argv) joined += (joined.empty() ? "" : " ") + arg;
+            const json::Value* recorded = status.find("pidStart");
+            why = "process " + std::to_string(id) + " is alive but is not this job: its command line has " + std::to_string(argv.size()) + " words (" + joined.substr(0, 300) + "), the exit file is " + exit_file + ", its start time is " +
+                  std::to_string(proc::start_time_of(id)) + " and the status recorded " + (recorded != nullptr && recorded->is_number() ? std::to_string(static_cast<long long>(recorded->as_number())) : std::string("none"));
+            return false;
+        }
+        if (!adopt_job(name, status)) {
+            why = "adopt_job refused the status: a field of pid, startMono, output and timeoutMs is missing or of the wrong type";
+            return false;
+        }
+        return true;
+    }
     auto code = read_exit_code(name);
-    if (!code) return false;
+    if (!code) {
+        why = "process " + std::to_string(id) + " is gone and no exit file was written";
+        return false;
+    }
     json::Value ended = status;
     ended.set("state", "exited");
     ended.set("exitCode", *code);
@@ -817,7 +840,8 @@ void JobTable::stop_orphans() {
         const json::Value* body = status->find("body");
         bool is_body = body != nullptr && !body->is_null();
         std::string tail;
-        if (!is_body && adopt_orphan(name, *status)) continue;
+        std::string refusal;
+        if (!is_body && adopt_orphan(name, *status, refusal)) continue;
         if (!is_body) {
             if (const json::Value* output = status->find("output"); output != nullptr && output->is_string()) {
                 tail = utf16_tail(read_bytes(output->as_string()), tail_cap);
@@ -837,6 +861,7 @@ void JobTable::stop_orphans() {
         std::string written_name = job_name != nullptr && job_name->is_string() ? job_name->as_string() : name;
         const std::string statement = is_body ? gm::jobs::body_restart_statement(written_name) : kill_statement(written_name, "restart", 0, 0);
         ended.set("statement", statement);
+        if (!refusal.empty()) ended.set("adoption", refusal);
         write_status(jobs_dir(), written_name, ended);
         json::Value event;
         event.set("job", written_name);
@@ -845,11 +870,13 @@ void JobTable::stop_orphans() {
         if (const json::Value* start_mono = status->find("startMono")) event.set("startMono", *start_mono);
         event.set("reason", "restart");
         event.set("statement", statement);
+        if (!refusal.empty()) event.set("adoption", refusal);
         log_.append("job", std::move(event));
         json::Value killed;
         killed.set("job", written_name);
         killed.set("reason", "restart");
         killed.set("statement", statement);
+        if (!refusal.empty()) killed.set("adoption", refusal);
         killed.set("tail", tail);
         log_.append("job-killed", std::move(killed));
     }

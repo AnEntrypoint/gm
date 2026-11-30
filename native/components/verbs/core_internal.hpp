@@ -164,7 +164,7 @@ private:
     void flush_after_grace();
     void settle(Job& job, std::optional<int> exit_code, json::Value signal);
     void watch(Job& job, std::uint64_t wait_ms);
-    bool adopt_orphan(const std::string& name, const json::Value& status);
+    bool adopt_orphan(const std::string& name, const json::Value& status, std::string& why);
     bool adopt_job(const std::string& name, const json::Value& status);
     void poll_adopted(Job& job);
     std::optional<int> read_exit_code(const std::string& name) const;
