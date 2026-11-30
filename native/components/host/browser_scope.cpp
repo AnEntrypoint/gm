@@ -41,9 +41,10 @@ constexpr int kGoneBackoffMs = 250;
 const char* kOpenRunContext =
     "{ if (typeof browser.isConnected === 'function' && !browser.isConnected()) throw new Error('gm-browser-gone-before-body: the project browser stopped under this executor, before the body ran; the host resends the call'); "
     "const sleep = (ms) => new Promise((done) => setTimeout(done, ms)); "
-    "const live = async () => { let last = null; for (let attempt = 0; attempt < 5; attempt += 1) { for (const c of browser.contexts()) { try { const open = c.pages().find((p) => !p.isClosed() && p.url() !== 'about:blank') || c.pages().find((p) => !p.isClosed()); return { home: c, page: open || await c.newPage() }; } catch (e) { last = e; } } try { const fresh = await browser.newContext(); try { return { home: fresh, page: await fresh.newPage() }; } catch (e) { last = e; await fresh.close().catch(() => {}); } } catch (e) { last = e; } await sleep(200 * 2 ** attempt); } throw new Error('gm-browser-gone-before-body: no listed context takes a page: ' + String(last && last.message)); }; "
+    "const live = async () => { let last = null; for (let attempt = 0; attempt < 5; attempt += 1) { for (const c of browser.contexts()) { try { let open = null; for (const p of c.pages()) { if (p.isClosed() || p.url() === 'about:blank') continue; const cdp = await c.newCDPSession(p); const { targetInfo } = await cdp.send('Target.getTargetInfo'); await cdp.detach(); if (!elsewhere.has(targetInfo.targetId)) { open = p; break; } } if (open) return { home: c, page: open, adopted: true }; return { home: c, page: await c.newPage(), adopted: false }; } catch (e) { last = e; } } try { const fresh = await browser.newContext(); try { return { home: fresh, page: await fresh.newPage(), adopted: false }; } catch (e) { last = e; await fresh.close().catch(() => {}); } } catch (e) { last = e; } await sleep(200 * 2 ** attempt); } throw new Error('gm-browser-gone-before-body: no listed context takes a page: ' + String(last && last.message)); }; "
     "const gmNewPage = async (first, args) => { let last = null; for (let attempt = 0; attempt < 5; attempt += 1) { const order = [first, ...browser.contexts()].filter((c, i, all) => c && all.indexOf(c) === i); for (const c of order) { try { return await c.newPage(...args); } catch (e) { last = e; } } try { const fresh = await browser.newContext(); try { return await fresh.newPage(...args); } catch (e) { last = e; await fresh.close().catch(() => {}); } } catch (e) { last = e; } await sleep(200 * 2 ** attempt); } throw last || new Error('no browser context accepted a new page'); }; "
-    "if (!state.gmPage || state.gmPage.isClosed() || !state.gmProject) { const got = await live(); state.gmProject = got.home; state.gmPage = got.page; } "
+    "if (!state.gmPage || state.gmPage.isClosed() || !state.gmProject) { const got = await live(); state.gmProject = got.home; state.gmPage = got.page; state.gmAdopted = got.adopted ? got.page : null; } "
+    "state.gmRunPages = state.gmRunPages || new Set(); state.gmRunPages.add(state.gmPage); "
     "if (!state.gmRun || state.gmRunFor !== state.gmProject) { const home = state.gmProject; state.gmRun = home; state.gmRunFor = home; state.gmRun.setDefaultTimeout(60000); state.gmRun.setDefaultNavigationTimeout(10000); "
     "const owned = state.gmRunPages = state.gmRunPages || new Set(); "
     "state.gmRunView = new Proxy(home, { get(target, key) { if (key === 'newPage') return async (...args) => { const held = [...owned].find((p) => !p.isClosed()); if (held) return held; const made = await gmNewPage(state.gmProject, args); owned.add(made); return made; }; const value = Reflect.get(target, key, target); return typeof value === 'function' ? value.bind(target) : value; } }); } } "
@@ -56,7 +57,7 @@ const char* kPagesCode =
     "return 'GMPAGES' + JSON.stringify({ pages, created: browserContextIds, owned }) + 'GMPAGES';";
 const char* kCloseCode =
     "let n = 0; if (state.gmRun) { try { const opened = [...(state.gmRunPages || [])].filter((p) => !p.isClosed()); "
-    "const closing = opened.filter((p) => p !== state.gmPage); for (const p of closing) { await p.close(); } n = closing.length; } finally { delete state.gmRun; delete state.gmRunFor; delete state.gmRunView; delete state.gmRunPages; } } return 'GMCLOSED' + n + 'GMCLOSED';";
+    "const closing = opened.filter((p) => p !== state.gmAdopted); for (const p of closing) { await p.close(); } n = closing.length; } finally { delete state.gmRun; delete state.gmRunFor; delete state.gmRunView; delete state.gmRunPages; delete state.gmAdopted; } } return 'GMCLOSED' + n + 'GMCLOSED';";
 
 std::string close_by_id_code(const std::string& id) {
     return "const wanted = " + json::quote(id) + "; let n = 0; for (const p of [...(state.gmRunPages || [])].filter((q) => !q.isClosed())) { "
@@ -186,6 +187,21 @@ Owner read_owner(const fs::path& file) {
         owner.ids.push_back(line);
     }
     return owner;
+}
+
+std::string elsewhere_literal(const fs::path& pages_file) {
+    std::string out = "[";
+    std::error_code ec;
+    const fs::path own_dir = pages_file.parent_path();
+    bool first = true;
+    for (fs::directory_iterator it(own_dir.parent_path(), ec), end; !ec && it != end; it.increment(ec)) {
+        if (!it->is_directory(ec) || it->path() == own_dir) continue;
+        for (const std::string& id : read_owner(it->path() / kTabsFile).ids) {
+            out += (first ? "" : ",") + std::string("\"") + id + "\"";
+            first = false;
+        }
+    }
+    return out + "]";
 }
 
 void write_owner(const fs::path& file, const std::vector<std::string>& ids) {
@@ -328,7 +344,7 @@ json::Value BrowserScope::user_execute(const json::Value& args) {
     const bool parenthesized = !trimmed.empty() && trimmed.front() == '(' && trimmed.back() == ')';
     const std::string body = single_expression || parenthesized ? "return await (" + trimmed + ");" : code;
     json::Value forwarded = args;
-    forwarded.set("code", std::string(kOpenRunContext) + body);
+    forwarded.set("code", "var elsewhere = new Set(" + elsewhere_literal(pages_file_) + "); " + std::string(kOpenRunContext) + body);
     bool had_browser = false;
     {
         std::lock_guard lock(mutex_);
