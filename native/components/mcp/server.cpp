@@ -3657,9 +3657,15 @@ struct Server::State {
         }
         {
             std::lock_guard guard(mu);
-            announce_list_changes();
+            try {
+                announce_list_changes();
+            } catch (const std::exception&) {
+            }
         }
-        check_subscriptions();
+        try {
+            check_subscriptions();
+        } catch (const std::exception&) {
+        }
     }
 
     void input_ended() {
