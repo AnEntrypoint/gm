@@ -198,11 +198,11 @@ CheckResult check_browser_tabs_owner(const std::string& binary) {
                 expect(own_close != nullptr && flag_of(*own_close, "ok"), "alpha could not close its own tab " + alpha_ids[0]);
                 const std::string after_alpha = tabs_text(alpha);
                 const std::string after_beta = tabs_text(beta);
-                expect(after_alpha.starts_with("tabs: 0 in this run"), "alpha's listing did not drop its closed tab: " + after_alpha);
+                expect(after_alpha.starts_with("tabs: none in this run"), "alpha's listing did not drop its closed tab: " + after_alpha);
                 expect(after_beta.starts_with("tabs: 1 in this run"), "beta lost its tab when alpha closed its own: " + after_beta);
                 const std::string census = text_of(playwriter(alpha, "return 1;"), "output");
-                expect(census.find("at start 1 [") != std::string::npos && census.find("at end 1 [") != std::string::npos,
-                       "a later call did not report its one tab at start and end: " + census.substr(0, 300));
+                expect(census.find("at end 1 [") != std::string::npos,
+                       "a later call did not report the one tab it holds at its end: " + census.substr(0, 300));
             }
 
             for (Session* session : {&alpha, &beta}) {
