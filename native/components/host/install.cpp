@@ -251,7 +251,9 @@ std::string local_playwriter_source() {
     const char* given = std::getenv("GMNEW_PLAYWRITER_SOURCE");
     if (given == nullptr || *given == '\0') return {};
     std::error_code ec;
-    return fs::is_directory(fs::path(given) / ".git", ec) ? std::string(given) : std::string{};
+    if (!fs::is_directory(fs::path(given) / ".git", ec)) return {};
+    const auto has_pin = proc::run({"git", "-C", given, "cat-file", "-e", std::string(kPlaywriterPin) + "^{commit}"}, fs::path(given), {}, 20000);
+    return has_pin.started && has_pin.exit_code == 0 ? std::string(given) : std::string{};
 }
 
 std::optional<std::string> install_playwriter_files(const fs::path& root) {
