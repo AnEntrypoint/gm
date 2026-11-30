@@ -33,6 +33,7 @@ constexpr std::size_t kUrlChars = 200;
 constexpr int kBrowserTimeoutMs = 10000;
 constexpr const char* kGoneMarker = "gm-browser-gone-before-body";
 constexpr const char* kConnectFailure = "browserType.connectOverCDP:";
+constexpr const char* kGateStopped = "the gate for this project stopped during this call";
 constexpr const char* kBodyFrame = ".playwriter-eval.js";
 constexpr int kGoneAttempts = 5;
 constexpr int kGoneBackoffMs = 250;
@@ -308,7 +309,7 @@ json::Value BrowserScope::call(std::string_view name, const json::Value& args) {
 }
 
 static bool failed_before_body(const std::string& reply) {
-    if (reply.find(kGoneMarker) != std::string::npos) return true;
+    if (reply.find(kGoneMarker) != std::string::npos || reply.find(kGateStopped) != std::string::npos) return true;
     return reply.find(kConnectFailure) != std::string::npos && reply.find(kBodyFrame) == std::string::npos;
 }
 
