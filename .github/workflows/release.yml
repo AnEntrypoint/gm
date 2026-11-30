@@ -67,6 +67,28 @@ jobs:
         run: |
           cmake --preset ${{ matrix.preset }} -DGMNEW_VERSION=$GMNEW_VERSION ${{ matrix.extra }} $CCACHE_ARGS
           cmake --build build/${{ matrix.preset }}
+      - name: Start time of the new binaries (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          dir="build/${{ matrix.preset }}/native/components/host"
+          python3 - "$dir" <<'PY'
+          import subprocess, sys, time, threading
+          d = sys.argv[1]
+          def run(name):
+              t = time.monotonic()
+              subprocess.run([d + "/" + name, "--version"], stdout=subprocess.DEVNULL, check=True)
+              return round((time.monotonic() - t) * 1000)
+          print("arch", subprocess.run(["uname", "-m"], capture_output=True, text=True).stdout.strip())
+          print("cold, one after the other: gm", run("gm"), "ms, gm-core", run("gm-core"), "ms")
+          print("warm, one after the other: gm", run("gm"), "ms, gm-core", run("gm-core"), "ms")
+          out = {}
+          threads = [threading.Thread(target=lambda n=n: out.__setitem__(n, run(n))) for n in ("gm", "gm-core")]
+          t = time.monotonic()
+          [x.start() for x in threads]
+          [x.join() for x in threads]
+          print("warm, together:", out, "wall", round((time.monotonic() - t) * 1000), "ms")
+          PY
       - name: gm-tool for the publish job
         if: matrix.target == 'x64-linux'
         uses: actions/upload-artifact@v4

@@ -84,15 +84,25 @@ bool resendable_call(const json::Value& message) {
 
 constexpr std::uint64_t kStartCheckMs = 20000;
 
-bool starts_cleanly(const std::filesystem::path& binary) {
+struct StartCheck {
+    bool ok = false;
+    long long app_ms = 0;
+    long long core_ms = 0;
+};
+
+bool starts_cleanly(const std::filesystem::path& binary, long long& elapsed_ms) {
+    const auto began = std::chrono::steady_clock::now();
     const gm::proc::Outcome outcome = gm::proc::run({binary.string(), "--version"}, {}, {}, kStartCheckMs);
+    elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began).count();
     return outcome.started && !outcome.timed_out && outcome.exit_code == 0 && !outcome.out.empty();
 }
 
-bool build_starts(const std::filesystem::path& dir) {
-    std::future<bool> core = std::async(std::launch::async, [&dir] { return starts_cleanly(dir / core_executable_name()); });
-    const bool app = starts_cleanly(dir / executable_name());
-    return core.get() && app;
+StartCheck build_starts(const std::filesystem::path& dir) {
+    StartCheck check;
+    std::future<bool> core = std::async(std::launch::async, [&dir, &check] { return starts_cleanly(dir / core_executable_name(), check.core_ms); });
+    const bool app = starts_cleanly(dir / executable_name(), check.app_ms);
+    check.ok = core.get() && app;
+    return check;
 }
 
 std::string build_notice(const std::string& from, const std::string& to) {
@@ -560,11 +570,11 @@ void Relay::reexec() {
     }
     lock.unlock();
     const auto check_started = std::chrono::steady_clock::now();
-    const bool starts = build_starts(build_dir);
+    const StartCheck start = build_starts(build_dir);
     const auto check_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - check_started).count();
     lock.lock();
     if (!ready()) return;
-    if (!starts) {
+    if (!start.ok) {
         reexec_pending_ = false;
         refused_build_ = stamp;
         say("refused build " + stamp + ": its start check failed; this run stays on " + std::string(kBuildVersion));
@@ -572,7 +582,7 @@ void Relay::reexec() {
     }
     reexec_pending_ = false;
     state_ = State::Restarting;
-    say("re-executing the relay on the new build (its start check took " + std::to_string(check_ms) + " ms)");
+    say("re-executing the relay on the new build (its start check took " + std::to_string(check_ms) + " ms: gm " + std::to_string(start.app_ms) + " ms, gm-core " + std::to_string(start.core_ms) + " ms)");
     emit(build_notice(std::string(kBuildVersion), stamp));
     stop_worker(lock);
     std::vector<std::string> argv = options_.reexec_argv;
