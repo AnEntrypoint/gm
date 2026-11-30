@@ -13,7 +13,7 @@ namespace fs = std::filesystem;
 namespace {
 
 proc::Outcome git(const fs::path& dir, const std::vector<std::string>& args) {
-    std::vector<std::string> argv{"git"};
+    std::vector<std::string> argv{"env", "-u", "GIT_AUTHOR_NAME", "-u", "GIT_AUTHOR_EMAIL", "-u", "GIT_COMMITTER_NAME", "-u", "GIT_COMMITTER_EMAIL", "git"};
     argv.insert(argv.end(), args.begin(), args.end());
     return proc::run(argv, dir, {}, 60000);
 }
