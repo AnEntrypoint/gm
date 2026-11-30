@@ -1,4 +1,5 @@
 #include "gm/playwriter_pin.hpp"
+#include "gm/playwriter_hooks.hpp"
 #include "gm/host/install.hpp"
 #include "gm/file.hpp"
 
@@ -120,39 +121,6 @@ std::optional<std::string> playwriter_step(const std::string& what, const std::v
     return std::nullopt;
 }
 
-struct PlaywriterHook {
-    const char* name;
-    const char* file;
-    const char* needle;
-};
-
-constexpr PlaywriterHook kPlaywriterHooks[] = {
-    {"executor PLAYWRITER_CHROMIUM_ARGS", "node_modules/playwriter/dist/executor.js", "process.env.PLAYWRITER_CHROMIUM_ARGS"},
-    {"executor chromiumLaunchArgs spread", "node_modules/playwriter/dist/executor.js", "...chromiumLaunchArgs(),"},
-    {"executor displayStatus", "node_modules/playwriter/dist/executor.js", "function displayStatus("},
-    {"executor quiet close warning", "node_modules/playwriter/dist/executor.js", "namedByCall"},
-    {"launcher CHROMIUM_ARGS_VARIABLE", "bin/playwriter-project", "CHROMIUM_ARGS_VARIABLE"},
-    {"launcher browser listing", "bin/playwriter-project", "lastBrowserLines"},
-    {"launcher listing ignores the scan time", "bin/playwriter-project", "SCAN_TIME_PATTERN"},
-    {"launcher fixed-wait hint", "bin/playwriter-project", "WAIT_HINT_MS"},
-    {"launcher start reason", "bin/playwriter-project", "START_REASON_CHARS"},
-    {"launcher sanitized 503 text", "bin/playwriter-project", "res.end(startReason(error.message))"},
-    {"launcher blank-tab grace", "bin/playwriter-project", "BLANK_GRACE_MS"},
-    {"launcher keeps the first gate's browser when its port is taken", "bin/playwriter-project", "keepBrowser: true"},
-    {"launcher reads the browser's websocket address with the probe's client", "bin/playwriter-project", "gave no websocket address"},
-    {"launcher hands an idle gate over to a newer launcher build", "bin/playwriter-project", "/__pwp/handoff"},
-    {"launcher keeps the browser profile's caches under a limit", "bin/playwriter-project", "trimProfileCaches"},
-    {"launcher keeps a browser that does not answer while it is alive", "bin/playwriter-project", "listed === null"},
-    {"launcher restores the last session unless PLAYWRITER_RESTORE_SESSION is 0", "bin/playwriter-project", "PLAYWRITER_RESTORE_SESSION !== "},
-    {"launcher falls back to an installed Chromium when PLAYWRITER_BROWSER_PATH is missing", "bin/playwriter-project", "does not exist; using an installed Chromium"},
-    {"launcher starts a browser only after a closing one has exited, and reports ready only for one that stays up", "bin/playwriter-project", "START_ATTEMPTS"},
-    {"launcher moves a browser or gate log past its size limit to .1", "bin/playwriter-project", "rotateLog"},
-    {"launcher keeps a running browser when a caller computes another browser fingerprint", "bin/playwriter-project", "fingerprintNote"},
-    {"launcher logs an adopted browser whose fingerprint differs, for any recorded or unrecorded browser", "bin/playwriter-project", "an unrecorded browser"},
-    {"launcher records the configured browser path in its fingerprint, as an older launcher compares it", "bin/playwriter-project", "const browserFingerprint = () => [browserBinary(),"},
-    {"launcher keeps a window the client does not own, so closing a client's last page does not exit the browser", "bin/playwriter-project", "keepAnchor"},
-    {"launcher hands the gate over when its leases are idle, and only to a newer caller", "bin/playwriter-project", "HANDOVER_IDLE_MS"},
-};
 
 std::vector<std::string> playwriter_missing_hooks(const fs::path& dir) {
     std::map<std::string, std::string> sources;

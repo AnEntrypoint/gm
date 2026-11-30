@@ -60,7 +60,7 @@ CheckResult check_run_code_progress(const std::string& binary) {
     fs::create_directories(workspace);
     std::ofstream(sandbox / "quiet.json") << R"({"mcpServers":{"playwriter":{"disabled":true}}})";
     set_env("GMNEW_TEST_CLOCK", "1");
-    set_env("GM_CLOCK_SCALE", "0.016666666666666666");
+    set_env("GM_CLOCK_SCALE", "0.1");
     std::size_t own_count = 0;
     {
         Session session(binary, workspace, sandbox, 90000, true);
