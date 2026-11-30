@@ -3230,7 +3230,10 @@ struct Server::State {
         std::unique_lock guard(monitor_mutex);
         while (!monitor_wake.wait_for(guard, kInterval, [&] { return shutting_down; })) {
             guard.unlock();
-            check_file_subscriptions();
+            try {
+                check_file_subscriptions();
+            } catch (...) {
+            }
             guard.lock();
         }
     }
@@ -3244,7 +3247,10 @@ struct Server::State {
             guard.unlock();
             {
                 std::lock_guard list_guard(mu);
-                announce_list_changes();
+                try {
+                    announce_list_changes();
+                } catch (...) {
+                }
             }
             guard.lock();
             interval = std::min(interval * 2, kLast);
