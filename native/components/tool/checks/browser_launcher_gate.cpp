@@ -382,9 +382,17 @@ std::string cdp(const Context& context, const std::string& mode, const std::stri
     return reply.out + reply.err;
 }
 
-bool page_listed(const Context& context) {
+bool page_listed_once(const Context& context) {
     const auto reply = proc::run({"node", "-e", "fetch('http://127.0.0.1:' + process.argv[1] + '/json/list').then((r) => r.text()).then((t) => console.log(t)).catch(() => console.log('unreachable'))", debug_port_of(context)}, context.workspace, {}, 20000);
     return reply.out.find("/json/version") != std::string::npos;
+}
+
+bool page_listed(const Context& context) {
+    for (int attempt = 0; attempt < 5; ++attempt) {
+        if (attempt > 0) std::this_thread::sleep_for(std::chrono::seconds(2));
+        if (page_listed_once(context)) return true;
+    }
+    return false;
 }
 
 }
