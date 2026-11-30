@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <future>
 #include <iostream>
 #include <memory>
 
@@ -83,12 +84,15 @@ bool resendable_call(const json::Value& message) {
 
 constexpr std::uint64_t kStartCheckMs = 20000;
 
+bool starts_cleanly(const std::filesystem::path& binary) {
+    const gm::proc::Outcome outcome = gm::proc::run({binary.string(), "--version"}, {}, {}, kStartCheckMs);
+    return outcome.started && !outcome.timed_out && outcome.exit_code == 0 && !outcome.out.empty();
+}
+
 bool build_starts(const std::filesystem::path& dir) {
-    for (const std::string& name : {executable_name(), core_executable_name()}) {
-        const gm::proc::Outcome outcome = gm::proc::run({(dir / name).string(), "--version"}, {}, {}, kStartCheckMs);
-        if (!outcome.started || outcome.timed_out || outcome.exit_code != 0 || outcome.out.empty()) return false;
-    }
-    return true;
+    std::future<bool> core = std::async(std::launch::async, [&dir] { return starts_cleanly(dir / core_executable_name()); });
+    const bool app = starts_cleanly(dir / executable_name());
+    return core.get() && app;
 }
 
 std::string build_notice(const std::string& from, const std::string& to) {
