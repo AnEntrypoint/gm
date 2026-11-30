@@ -91,7 +91,7 @@ gm is one long-horizon worker: an MCP server that runs a task as one append-only
 
 - run_code runs on edge.js 0.2.5 (QuickJS-NG engine, N-API), pinned by tools/edgejs/pins.json (each commit checked by tools/edgejs/fetch.py). cmake/GmEdgejs.cmake fetches and builds the pin, or links a built tree named by -DGMNEW_EDGEJS_DIR (src and build inside it). native/components/edgejs/edge_shim.cc is the only code that includes edge headers. Measured 2026-11-28: run the body as a main script FILE (EdgeRunScriptFileWithLoop; a source-text main skips prepareMainThreadExecution, so setTimeout, require and import() throw); never call EdgeInitializeCliProcess (it resets every signal handler); serialize env creation and the bootstrap up to the runner's first line (without it 2 to 8 of 20 runs of four concurrent envs failed); stop a run with unofficial_napi_terminate_execution plus uv_async_send from the watchdog thread; never napi_throw from a host function (an addon's napi_throw aborts the process). A body pays 110 to 140 ms of bootstrap.
 
-## Browser flags and project roots (pw bbcc988)
+## Browser flags and project roots (pw f85080a)
 
 - playwriter-project honours PLAYWRITER_CHROMIUM_ARGS (a JSON array); an invalid value exits 1 before a gate starts, and a GPU-enabling flag keeps the launcher from adding --disable-gpu.
 - The project root is the nearest directory upward with .playwriter or .git, unless PLAYWRITER_PROJECT_DIR names it (gm sets it per run). An older lookup took the farthest .playwriter first.
