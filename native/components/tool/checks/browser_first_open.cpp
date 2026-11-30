@@ -259,6 +259,7 @@ CheckResult check_browser_first_open(const std::string& binary) {
             }
         }
         const bool released = wait_until([&] { return !listening(debug_port); }, 60);
+        wait_until([&] { return !listening(gate_port); }, 20);
         summary << "; browser released after the session ended " << (released ? "true" : "false");
         if (!released) failures.push_back("the browser was not released after its page closed and the session ended");
 
