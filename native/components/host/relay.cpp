@@ -542,9 +542,12 @@ void Relay::reexec() {
             body_wait_said_ = true;
             say("re-executing waits for " + std::to_string(bodies_running_) + " running body job(s); it follows when they end");
         }
-        if (reexec_pending_ && !hold_said_) {
-            hold_said_ = true;
-            say("re-executing is held: " + hold_reason());
+        if (reexec_pending_) {
+            const std::string reason = hold_reason();
+            if (reason != hold_said_) {
+                hold_said_ = reason;
+                say("re-executing is held: " + reason);
+            }
         }
         return;
     }
