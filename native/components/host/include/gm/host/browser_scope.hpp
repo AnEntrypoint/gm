@@ -32,6 +32,7 @@ public:
     struct Tally {
         bool known = false;
         std::vector<std::string> ids;
+        std::string elsewhere;
     };
 
     BrowserScope(VerbTable& inner, std::filesystem::path pages_file);

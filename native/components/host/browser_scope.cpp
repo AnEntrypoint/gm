@@ -280,7 +280,7 @@ std::string render(const std::vector<BrowserScope::Page>& rows, const Others& ot
 
 std::string describe(std::string_view when, const BrowserScope::Tally& tally) {
     if (!tally.known) return std::string(when) + " unavailable";
-    return std::string(when) + " " + std::to_string(tally.ids.size()) + " [" + join(tally.ids, ", ") + "]";
+    return std::string(when) + " " + std::to_string(tally.ids.size()) + " [" + join(tally.ids, ", ") + "], other runs hold " + tally.elsewhere;
 }
 
 void append_census(json::Value& reply, const BrowserScope::Tally& before, const BrowserScope::Tally& after) {
@@ -453,7 +453,12 @@ BrowserScope::Tally BrowserScope::census() {
     const Snapshot snap = snapshot();
     if (!snap.ok) return Tally{};
     record(snap);
-    return Tally{true, recorded_pages()};
+    const std::vector<std::string> own = recorded_pages();
+    const Others others = others_of(pages_file_, snap, own);
+    std::string elsewhere = std::to_string(others.tabs) + " tab(s)";
+    if (!others.owners.empty()) elsewhere += " (" + join(others.owners, "; ") + ")";
+    elsewhere += " and " + std::to_string(others.project) + " in the project browser";
+    return Tally{true, own, elsewhere};
 }
 
 json::Value BrowserScope::tabs() {
