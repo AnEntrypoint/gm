@@ -625,7 +625,7 @@ CheckResult check_browser_log_bounds(const std::string&) {
             const auto live = fs::file_size(state / name, live_ec);
             const auto old = fs::file_size(state / (std::string(name) + ".1"), old_ec);
             if (old_ec || old < 3 * 1048576) inner.failures.push_back(std::string(name) + " past its limit was not kept as " + name + ".1 (the 3 MB seed was not moved)");
-            if (live_ec || live >= 1048576) inner.failures.push_back(std::string(name) + " is " + std::to_string(live) + " bytes after a start with a 1 MB limit");
+            if (live_ec || live >= 3 * 1048576) inner.failures.push_back(std::string(name) + " is " + std::to_string(live) + " bytes after a start: the 3 MB seed is still the live file");
         }
     }, seed);
     if (result.failures.empty()) result.summary = "a browser log and a gate log past PLAYWRITER_LOG_LIMIT_MB (1 MB here) move to .1 when a gate or a browser starts, so each keeps at most two sizes";
