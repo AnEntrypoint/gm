@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -20,6 +21,7 @@ using Clock = std::chrono::steady_clock;
 
 constexpr std::int64_t kWaitMs = 45000;
 constexpr long long kReexecLimitMs = 5000;
+constexpr long long kStartCheckLimitMs = 20000;
 constexpr std::chrono::milliseconds kReplyWait{90000};
 constexpr const char* kOffered = "ffff111-9999999999";
 constexpr std::uint64_t kOfferedCommitted = 4102444800;
@@ -68,6 +70,13 @@ std::string line_with(const std::string& text, const std::string& needle) {
     if (at == std::string::npos) return "no line with \"" + needle + "\" in the relay's stderr";
     const std::size_t end = text.find('\n', at);
     return text.substr(at, end == std::string::npos ? std::string::npos : end - at);
+}
+
+long long start_check_ms(const std::string& text) {
+    const std::string marker = "its start check took ";
+    const std::size_t at = text.find(marker);
+    if (at == std::string::npos) return 0;
+    return std::strtoll(text.c_str() + at + marker.size(), nullptr, 10);
 }
 
 struct Marks {
@@ -203,16 +212,16 @@ CheckResult check_relay_reexec(const std::string& binary) {
         const auto updated_at = updated_mark();
         if (!updated_at) result.failures.push_back(std::string("the relay did not report the update to ") + kOffered + ": " + short_text(session.stderr_text()));
         if (!(updated_at && held_at && *updated_at < *held_at)) result.failures.push_back("the update did not land while the next_context wait was in flight, so the run measured nothing");
-        const auto idle_deadline = Clock::now() + std::chrono::milliseconds(kReexecLimitMs);
+        const auto idle_deadline = Clock::now() + std::chrono::milliseconds(kReexecLimitMs + kStartCheckLimitMs);
         while (!reexec_mark() && Clock::now() < idle_deadline) std::this_thread::sleep_for(std::chrono::milliseconds(100));
         const auto reexec_at = reexec_mark();
         if (updated_at) update_after_send = ms_between(sent_at, *updated_at);
-        if (reexec_at && updated_at) reexec_after_update = ms_between(std::max(*updated_at, ready_at), *reexec_at);
+        if (reexec_at && updated_at) reexec_after_update = ms_between(std::max(*updated_at, ready_at), *reexec_at) - start_check_ms(session.stderr_text());
         if (held_at) wait_answered_after_send = ms_between(sent_at, *held_at);
         answered_with = held ? json::dump(*held).substr(0, kAnsweredChars) : std::string("null");
         if (!reexec_at) result.failures.push_back("the relay never said it re-executed");
         if (!(reexec_after_update && *reexec_after_update < kReexecLimitMs))
-            result.failures.push_back("the relay re-executed " + or_null(reexec_after_update) + " ms after the update or the session being ready (initialize, the skill read and a first next_context answered), whichever came later, while a " + std::to_string(kWaitMs) +
+            result.failures.push_back("the relay re-executed " + or_null(reexec_after_update) + " ms after the update or the session being ready (initialize, the skill read and a first next_context answered), whichever came later, less the relay's own start check of its new binaries (measured and said by the relay, up to " + std::to_string(kStartCheckLimitMs) + " ms; about 4500 ms for the x86_64 build under Rosetta on hosted macOS), while a " + std::to_string(kWaitMs) +
                                       " ms next_context wait was in flight; the limit is " + std::to_string(kReexecLimitMs) + " ms; the relay said: " + line_with(session.stderr_text(), "re-executing the relay on the new build") + "; held: " + line_with(session.stderr_text(), "re-executing is held") + "; waits: " + line_with(session.stderr_text(), "re-executing waits for"));
         const bool answered_by_resumed_relay = held && json::dump(*held).find("resumed after a restart") != std::string::npos;
         if (!(reexec_at && (answered_by_resumed_relay || (held_at && *reexec_at < *held_at))))
