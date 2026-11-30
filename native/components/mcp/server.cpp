@@ -3659,12 +3659,12 @@ struct Server::State {
             std::lock_guard guard(mu);
             try {
                 announce_list_changes();
-            } catch (const std::exception&) {
+            } catch (...) {
             }
         }
         try {
             check_subscriptions();
-        } catch (const std::exception&) {
+        } catch (...) {
         }
     }
 
