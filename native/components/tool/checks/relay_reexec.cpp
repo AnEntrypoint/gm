@@ -192,9 +192,9 @@ CheckResult check_relay_reexec(const std::string& binary) {
         };
 
         initialize_session(session, "relay-reexec-check");
+        session.rpc("resources/read", json::Object{{"uri", "skill://gm/SKILL.md"}});
+        session.rpc("tools/call", json::Object{{"name", "next_context"}, {"arguments", json::Object{}}});
         const auto ready_at = Clock::now();
-        session.send("resources/read", json::Object{{"uri", "skill://gm/SKILL.md"}});
-        session.send("tools/call", json::Object{{"name", "next_context"}, {"arguments", json::Object{}}});
         const std::int64_t held_id = session.send("tools/call", json::Object{{"name", "next_context"}, {"arguments", json::Object{{"waitMs", kWaitMs}}}});
         const auto sent_at = Clock::now();
 
@@ -212,7 +212,7 @@ CheckResult check_relay_reexec(const std::string& binary) {
         answered_with = held ? json::dump(*held).substr(0, kAnsweredChars) : std::string("null");
         if (!reexec_at) result.failures.push_back("the relay never said it re-executed");
         if (!(reexec_after_update && *reexec_after_update < kReexecLimitMs))
-            result.failures.push_back("the relay re-executed " + or_null(reexec_after_update) + " ms after the update or the session's initialize, whichever came later, while a " + std::to_string(kWaitMs) +
+            result.failures.push_back("the relay re-executed " + or_null(reexec_after_update) + " ms after the update or the session being ready (initialize, the skill read and a first next_context answered), whichever came later, while a " + std::to_string(kWaitMs) +
                                       " ms next_context wait was in flight; the limit is " + std::to_string(kReexecLimitMs) + " ms; the relay said: " + line_with(session.stderr_text(), "re-executing the relay on the new build") + "; held: " + line_with(session.stderr_text(), "re-executing is held") + "; waits: " + line_with(session.stderr_text(), "re-executing waits for"));
         const bool answered_by_resumed_relay = held && json::dump(*held).find("resumed after a restart") != std::string::npos;
         if (!(reexec_at && (answered_by_resumed_relay || (held_at && *reexec_at < *held_at))))
