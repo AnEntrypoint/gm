@@ -27,9 +27,27 @@ bool gate_passed(const std::vector<GateCheck>& checks) {
     return true;
 }
 
-std::optional<std::string> stamp_of(const fs::path& root) {
+std::string configured_version(const fs::path& build) {
+    std::ifstream in(build / "CMakeCache.txt");
+    std::string line;
+    const std::string key = "GMNEW_VERSION:";
+    while (std::getline(in, line)) {
+        if (line.rfind(key, 0) == 0) {
+            std::string value = line.substr(line.find('=') + 1);
+            while (!value.empty() && (value.back() == '\r' || value.back() == '\n')) value.pop_back();
+            return value;
+        }
+    }
+    return {};
+}
+
+std::optional<std::string> stamp_of(const fs::path& root, const std::string& version) {
     const auto temp = fs::temp_directory_path() / ("gm-stamp-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".hpp");
-    const auto outcome = run_in(root, {"cmake", "-DSOURCE_DIR=" + root.string(), "-DOUTPUT=" + temp.string(), "-P", (root / "cmake" / "gmnew_stamp.cmake").string()});
+    std::vector<std::string> argv{"cmake", "-DSOURCE_DIR=" + root.string(), "-DOUTPUT=" + temp.string()};
+    if (!version.empty()) argv.push_back("-DOVERRIDE=" + version);
+    argv.push_back("-P");
+    argv.push_back((root / "cmake" / "gmnew_stamp.cmake").string());
+    const auto outcome = run_in(root, argv);
     if (!succeeded(outcome)) return std::nullopt;
     std::ifstream in(temp);
     std::string line;
@@ -44,10 +62,6 @@ std::optional<std::string> stamp_of(const fs::path& root) {
     return stamp;
 }
 
-std::string trimmed(std::string text) {
-    while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();
-    return text;
-}
 
 std::string shard_file(int index, int count) { return "phase-b-shard-" + std::to_string(index) + "-of-" + std::to_string(count) + ".pass"; }
 
@@ -98,7 +112,8 @@ int phase_b_command(const fs::path& root, const fs::path& build) {
         std::puts("phase-b: build failed");
         return 1;
     }
-    const auto tree_stamp = stamp_of(root);
+    const fs::path cache_build = build.is_absolute() ? build : root / build;
+    const auto tree_stamp = stamp_of(root, configured_version(cache_build));
     if (!tree_stamp || tree_stamp->empty()) {
         std::puts("phase-b: stamp script failed");
         return 1;
@@ -113,9 +128,7 @@ int phase_b_command(const fs::path& root, const fs::path& build) {
         std::puts("phase-b: git rev-parse HEAD failed");
         return 1;
     }
-    const auto short_head = git_output(root, {"rev-parse", "--short=7", "HEAD"});
-    const bool ci_shape = short_head && built_stamp.rfind(trimmed(*short_head) + "-", 0) == 0;
-    if (built_stamp != *tree_stamp && !ci_shape) {
+    if (built_stamp != *tree_stamp) {
         std::printf("phase-b: built stamp '%s' does not match the tree stamp '%s'\n", built_stamp.c_str(), tree_stamp->c_str());
         return 1;
     }
