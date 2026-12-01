@@ -200,6 +200,16 @@ struct Job {
     std::string key;
 };
 
+std::string growth_steps(const std::string& name, const std::string& text) {
+    if (name != "check-worker-growth") return "";
+    const std::string begin = "steps KB ";
+    const std::size_t at = text.find(begin);
+    if (at == std::string::npos) return "";
+    const std::size_t end = text.find(" (a leak", at);
+    if (end == std::string::npos) return "";
+    return ", window steps " + text.substr(at + begin.size(), end - at - begin.size()) + " KB";
+}
+
 struct Timing {
     std::string name;
     double wall = 0;
@@ -401,7 +411,7 @@ private:
             }
         }
         if (ok && stub) say("phase-b: " + job.name + " stubbed, not counted as passed " + seconds(wall));
-        else if (ok) say("phase-b: " + job.name + " ok " + seconds(wall));
+        else if (ok) say("phase-b: " + job.name + " ok " + seconds(wall) + growth_steps(job.name, text));
         else say("phase-b: " + job.name + " FAILED " + seconds(wall) + ", log " + log.string() + "\n" + tail_lines(text, 12));
         return ok;
     }
