@@ -169,11 +169,10 @@ std::string old_launcher_source(const Context& context, const fs::path& checkout
     const auto base = proc::run({"git", "-C", context.installed_pw.string(), "show", std::string(kBase) + ":bin/playwriter-project"}, scratch, {}, 30000);
     if (!base.started || base.exit_code != 0) return {};
     std::ofstream(scratch / "bin" / "playwriter-project", std::ios::binary) << base.out;
-    constexpr const char* kDiffs = "a8c7af6b6b43241838ee51ab17aa668dcc0deee2^";
     for (const char* name : {"launcher-feedback.diff", "launcher-wait-hint.diff"}) {
-        const auto text = proc::run({"git", "-C", checkout.string(), "show", std::string(kDiffs) + ":defaults/playwriter/" + name}, scratch, {}, 30000);
-        if (!text.started || text.exit_code != 0) return {};
-        std::ofstream(scratch / name, std::ios::binary) << text.out;
+        const std::string text = read_text(checkout / "native" / "components" / "tool" / "checks" / "fixtures" / name);
+        if (text.empty()) return {};
+        std::ofstream(scratch / name, std::ios::binary) << text;
         const auto applied = proc::run({"git", "apply", (scratch / name).string()}, scratch, {}, 30000);
         if (!applied.started || applied.exit_code != 0) return {};
     }
