@@ -13,6 +13,14 @@ namespace fs = std::filesystem;
 
 }
 
+#if defined(_WIN32)
+static json::Value output_or_raw(const json::Value& reply) {
+    const json::Value value = output_value(reply);
+    if (!value.is_null()) return value;
+    return json::Object{{"rawReply", json::dump(reply).substr(0, 800)}};
+}
+#endif
+
 CheckResult check_witness_windows_cmd([[maybe_unused]] const std::string& binary) {
     CheckResult result;
 #if !defined(_WIN32)
@@ -35,8 +43,8 @@ CheckResult check_witness_windows_cmd([[maybe_unused]] const std::string& binary
             start_session(session, "gm-windows-cmd-witness");
             const json::Value control_reply = tool_json(session, "run_code", json::Object{{"format", "esm"}, {"body", "return await gm.run_shell({ command: \"" + control + "\" });"}});
             const json::Value cmd_reply = tool_json(session, "run_code", json::Object{{"format", "esm"}, {"body", "return await gm.run_shell({ command: \"" + cmd_only + "\" });"}});
-            const json::Value cmd_value = output_value(cmd_reply);
-            const json::Value control_value = output_value(control_reply);
+            const json::Value cmd_value = output_or_raw(cmd_reply);
+            const json::Value control_value = output_or_raw(control_reply);
             if (text_at(cmd_value, "launcher") != "cmd" || !(value_at(cmd_value, "ok") != nullptr && value_at(cmd_value, "ok")->is_bool() && value_at(cmd_value, "ok")->as_bool()))
                 result.failures.push_back("cmd-only run_shell did not use cmd.exe: " + json::dump(cmd_value).substr(0, 300));
             result.summary = "cmd-only run_shell ran under cmd.exe (control " + json::dump(control_value).substr(0, 120) + ")";

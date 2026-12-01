@@ -28,10 +28,16 @@ void open_session(Session& session, const std::string& client) {
     session.rpc("resources/read", json::Object{{"uri", "skill://gm/SKILL.md"}});
 }
 
+json::Value output_or_raw(const json::Value& reply) {
+    const json::Value value = output_value(reply);
+    if (!value.is_null()) return value;
+    return json::Object{{"rawReply", json::dump(reply).substr(0, 800)}};
+}
+
 json::Value shell_body(Session& session, const std::string& command, int timeout_ms) {
     const std::string body = "const r = await gm.run_shell({ command: " + json::dump(json::Value(command)) + ", timeoutMs: " + std::to_string(timeout_ms) +
                              " }); return { output: r.output, timedOut: r.timedOut === true, exitCode: r.exitCode };";
-    return output_value(tool_json(session, "run_code", json::Object{{"format", "esm"}, {"timeoutMs", 60000}, {"body", body}}));
+    return output_or_raw(tool_json(session, "run_code", json::Object{{"format", "esm"}, {"timeoutMs", 60000}, {"body", body}}));
 }
 
 bool image_running(const std::string& image) {
