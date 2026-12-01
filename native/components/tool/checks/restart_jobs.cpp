@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <csignal>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -316,6 +317,91 @@ CheckResult check_job_identity(const std::string& binary) {
     return result;
 }
 
+CheckResult check_adopt_refusals(const std::string& binary) {
+    CheckResult result;
+    const auto started = std::chrono::steady_clock::now();
+    const auto stamp = started.time_since_epoch().count();
+    const fs::path sandbox = fs::temp_directory_path() / ("gm-adopt-refusals-" + std::to_string(stamp));
+    const fs::path workspace = sandbox / "ws";
+    const fs::path run_dir = workspace / "runs" / "check";
+    const fs::path jobs = run_dir / "jobs";
+    fs::create_directories(jobs);
+    const fs::path mcp_config = sandbox / "no-default-mcp.json";
+    std::ofstream(mcp_config) << R"({"mcpServers":{"playwriter":{"disabled":true}}})";
+    proc::SpawnOptions options(sandbox);
+    const auto wrapper = [&](const std::string& name) {
+        return proc::Child::spawn({"/bin/bash", "-c", "(eval \"$1\"); s=$?; echo $s > \"$2\"; exit $s", "gm-job", "sleep 120", (jobs / (name + ".exit")).string()}, options);
+    };
+    auto foreign = proc::Child::spawn({"sleep", "120"}, options);
+    auto stale = wrapper("stale");
+    auto partial = wrapper("partial");
+    const proc::Outcome finished = proc::run({"/bin/sh", "-c", "echo $$"});
+    const long long gone_pid = std::atoll(finished.out.c_str());
+    if (!foreign || !stale || !partial || gone_pid <= 0 || alive(gone_pid)) {
+        if (gone_pid > 0 && alive(gone_pid)) result.failures.push_back("the pid " + std::to_string(gone_pid) + " meant to be gone is alive");
+        else result.failures.push_back("the job processes did not start");
+    } else {
+        const double now_ms = std::chrono::duration<double, std::milli>(std::chrono::system_clock::now().time_since_epoch()).count();
+        const auto write_job = [&](const std::string& name, const std::string& pid_field, const std::string& extra) {
+            const fs::path output = jobs / (name + ".out");
+            std::ofstream(output) << "";
+            std::ofstream(jobs / (name + ".json")) << "{\"job\":\"" << name << "\",\"command\":\"sleep 120\",\"state\":\"running\"" << pid_field << ",\"startMono\":0,\"startWall\":" << now_ms
+                                                   << ",\"timeoutMs\":120000" << extra << "}";
+        };
+        const long long foreign_pid = (*foreign)->pid();
+        const long long stale_pid = (*stale)->pid();
+        const long long partial_pid = (*partial)->pid();
+        const auto output_of = [&](const std::string& name) { return ",\"output\":\"" + (jobs / (name + ".out")).string() + "\""; };
+        write_job("nopid", "", output_of("nopid"));
+        write_job("foreign", ",\"pid\":" + std::to_string(foreign_pid), output_of("foreign"));
+        write_job("stale", ",\"pid\":" + std::to_string(stale_pid), output_of("stale") + ",\"pidStart\":1");
+        write_job("partial", ",\"pid\":" + std::to_string(partial_pid), "");
+        write_job("vanished", ",\"pid\":" + std::to_string(gone_pid), output_of("vanished"));
+        const std::vector<std::string> argv{binary, "serve", "--workspace", workspace.string(), "--run-dir", run_dir.string(), "--mcp-config", mcp_config.string()};
+        {
+            Session session(argv, workspace, sandbox, 180000);
+            if (!session.started()) {
+                result.failures.push_back("gm serve did not start from " + binary);
+            } else {
+                initialize_session(session, "gm-adopt-refusals-check");
+                session.rpc("resources/read", json::Object{{"uri", "skill://gm/SKILL.md"}});
+                call(session, "next_context", json::Object{});
+            }
+            session.stop();
+        }
+        const auto adoption_of = [&](const std::string& name) {
+            const auto parsed = json::parse(read_text(jobs / (name + ".json")));
+            if (!parsed) return std::string("(no status file)");
+            if (text_at(*parsed, "state") != "killed" || text_at(*parsed, "reason") != "restart") return "(state " + text_at(*parsed, "state") + ")";
+            return text_at(*parsed, "adoption");
+        };
+        const auto expect_exact = [&](const std::string& name, const std::string& want) {
+            const std::string got = adoption_of(name);
+            if (got != want) result.failures.push_back(name + ": adoption was \"" + got + "\", expected \"" + want + "\"");
+        };
+        const auto expect_alive_text = [&](const std::string& name, long long pid, const std::string& recorded) {
+            const std::string got = adoption_of(name);
+            const std::string head = "process " + std::to_string(pid) + " is alive but is not this job: its command line has ";
+            const std::string exit_file = ", the exit file is " + (jobs / (name + ".exit")).string() + ", its start time is ";
+            if (got.rfind(head, 0) != 0 || got.find(exit_file) == std::string::npos || got.find(" and the status recorded " + recorded) == std::string::npos)
+                result.failures.push_back(name + ": adoption was \"" + got + "\", expected one that starts \"" + head + "\", names " + exit_file + " and ends \"and the status recorded " + recorded + "\"");
+        };
+        expect_exact("nopid", "the status has no pid");
+        expect_alive_text("foreign", foreign_pid, "none");
+        expect_alive_text("stale", stale_pid, "1");
+        expect_exact("partial", "adopt_job refused the status: a field of pid, startMono, output and timeoutMs is missing or of the wrong type");
+        expect_exact("vanished", "process " + std::to_string(gone_pid) + " is gone and no exit file was written");
+        if (!alive(foreign_pid)) result.failures.push_back("the restart killed a process whose pid is not the job's (foreign)");
+        kill_processes(process_tree({foreign_pid, stale_pid, partial_pid}));
+    }
+    std::error_code ignored;
+    fs::remove_all(sandbox, ignored);
+    const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+    result.summary = "a restart that kills a running job records why it did not adopt it, for each of five refusals: no pid, a live process that is not the job, a live process whose start time differs, an adopt_job field missing, and a gone process with no exit file (wall " +
+                     std::to_string(wall) + " s)";
+    return result;
+}
+
 CheckResult check_body_reap(const std::string& binary) {
     CheckResult result;
     const auto started = std::chrono::steady_clock::now();
@@ -408,6 +494,12 @@ CheckResult check_restart_jobs(const std::string&) {
 }
 
 CheckResult check_job_identity(const std::string&) {
+    CheckResult result;
+    result.summary = "skipped: POSIX-only check, runs on Linux and macOS";
+    return result;
+}
+
+CheckResult check_adopt_refusals(const std::string&) {
     CheckResult result;
     result.summary = "skipped: POSIX-only check, runs on Linux and macOS";
     return result;
