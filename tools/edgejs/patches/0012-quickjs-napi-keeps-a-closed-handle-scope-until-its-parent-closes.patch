@@ -1,0 +1,72 @@
+--- a/napi/quickjs/src/internal/napi_scope.h
++++ b/napi/quickjs/src/internal/napi_scope.h
+@@ -23,6 +23,8 @@
+   void delete_value(napi_value value);
+ 
+   void close();
++  void defer_child(napi_handle_scope child);
++  std::vector<napi_handle_scope> take_deferred();
+ 
+   size_t value_slot_count() const;
+   size_t value_storage_slot_count() const;
+@@ -59,6 +61,7 @@
+   // Scope lifecycle flags.
+   bool closed_ = false;
+   bool escaped_ = false;
++  std::vector<napi_handle_scope> deferred_;
+ };
+ 
+ #endif // NAPI_QUICKJS_SCOPE_H_
+--- a/napi/quickjs/src/internal/napi_scope.cc
++++ b/napi/quickjs/src/internal/napi_scope.cc
+@@ -79,6 +79,18 @@
+   }
+ }
+ 
++void napi_scope__::defer_child(napi_handle_scope child)
++{
++  deferred_.push_back(child);
++}
++
++std::vector<napi_handle_scope> napi_scope__::take_deferred()
++{
++  std::vector<napi_handle_scope> taken;
++  taken.swap(deferred_);
++  return taken;
++}
++
+ void napi_scope__::close()
+ {
+   if (closed_)
+--- a/napi/quickjs/src/internal/napi_agent.cc
++++ b/napi/quickjs/src/internal/napi_agent.cc
+@@ -104,7 +104,10 @@
+ 
+ void napi_agent__::destroy_scope(napi_handle_scope scope)
+ {
+-  scopes_.destroy(reinterpret_cast<napi_scope__ *>(scope));
++  auto *raw = reinterpret_cast<napi_scope__ *>(scope);
++  for (napi_handle_scope child : raw->take_deferred())
++    destroy_scope(child);
++  scopes_.destroy(raw);
+ }
+ 
+ napi_scope__ *napi_agent__::scope_from_handle(napi_handle_scope scope_handle) const
+--- a/napi/quickjs/src/js_native_api_quickjs.cc
++++ b/napi/quickjs/src/js_native_api_quickjs.cc
+@@ -1713,8 +1713,13 @@
+     napi_scope__ *inner = env->scope_from_handle(scope);
+     if (inner == nullptr)
+       return napi_util__::invalid_arg(env);
+-    env->set_current_scope(inner->parent_handle());
+-    env->destroy_scope(scope);
++    napi_handle_scope parent_handle = inner->parent_handle();
++    env->set_current_scope(parent_handle);
++    napi_scope__ *parent_scope = parent_handle == nullptr ? nullptr : env->scope_from_handle(parent_handle);
++    if (parent_scope != nullptr)
++      parent_scope->defer_child(scope);
++    else
++      env->destroy_scope(scope);
+     return napi_ok;
+   }
+ 

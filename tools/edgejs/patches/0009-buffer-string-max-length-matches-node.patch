@@ -1,0 +1,13 @@
+--- a/src/edge_buffer.cc
++++ b/src/edge_buffer.cc
+@@ -37,8 +37,8 @@
+ constexpr double kEdgeUnsafeArrayBufferAllocCap = kEdgeBufferMaxLength;
+ #endif
+ #if defined(EDGE_NAPI_QUICKJS)
+-constexpr size_t kEdgeStringMaxLength = 0x3fffffff;
+-constexpr const char* kEdgeStringMaxLengthHex = "0x3fffffff";
++constexpr size_t kEdgeStringMaxLength = 0x1fffffe8;
++constexpr const char* kEdgeStringMaxLengthHex = "0x1fffffe8";
+ #elif defined(EDGE_EMBEDDED_NAPI_PROVIDER)
+ // Embedded V8: strings live in-process; size by the actual pointer width.
+ constexpr size_t kEdgeStringMaxLength =

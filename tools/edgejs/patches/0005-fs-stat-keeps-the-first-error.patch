@@ -1,0 +1,10 @@
+--- a/src/internal_binding/binding_fs.cc
++++ b/src/internal_binding/binding_fs.cc
+@@ -1229,6 +1229,7 @@
+ 
+ napi_value CreateUvExceptionValue(napi_env env, int errorno, const char* syscall);
+ napi_value CreateUvExceptionValue(napi_env env, int errorno, const char* syscall, const char* path);
++napi_value CreateUvExceptionValue(napi_env env, int errorno, const char* syscall, const char* path, const char* dest);
+ 
+ void DestroyAsyncFsReq(AsyncFsReq* async_req) {
+   if (async_req == nullptr) return;

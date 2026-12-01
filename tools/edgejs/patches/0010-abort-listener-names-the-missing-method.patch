@@ -1,0 +1,12 @@
+--- a/lib/internal/events/abort_listener.js
++++ b/lib/internal/events/abort_listener.js
+@@ -34,6 +34,9 @@
+     queueMicrotask(() => listener());
+   } else {
+     kResistStopPropagation ??= require('internal/event_target').kResistStopPropagation;
++    if (typeof signal.addEventListener !== 'function') {
++      throw new TypeError('signal.addEventListener is not a function');
++    }
+     // TODO(atlowChemi) add { subscription: true } and return directly
+     signal.addEventListener('abort', listener, { __proto__: null, once: true, [kResistStopPropagation]: true });
+     removeEventListener = () => {

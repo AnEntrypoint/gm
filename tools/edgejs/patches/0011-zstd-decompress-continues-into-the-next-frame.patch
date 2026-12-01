@@ -1,0 +1,23 @@
+--- a/src/internal_binding/binding_zlib.cc
++++ b/src/internal_binding/binding_zlib.cc
+@@ -779,11 +779,15 @@
+ 
+   void DoWork() override {
+     if (!dctx_) return;
+-    const size_t ret = ZSTD_decompressStream(dctx_.get(), &output_, &input_);
+-    if (ZSTD_isError(ret)) {
+-      error_ = ZSTD_getErrorCode(ret);
+-      error_code_string_ = ZstdStrerror(error_);
+-      error_string_ = ZSTD_getErrorString(error_);
++    for (;;) {
++      const size_t ret = ZSTD_decompressStream(dctx_.get(), &output_, &input_);
++      if (ZSTD_isError(ret)) {
++        error_ = ZSTD_getErrorCode(ret);
++        error_code_string_ = ZstdStrerror(error_);
++        error_string_ = ZSTD_getErrorString(error_);
++        return;
++      }
++      if (ret != 0 || input_.pos >= input_.size || output_.pos >= output_.size) return;
+     }
+   }
+ 

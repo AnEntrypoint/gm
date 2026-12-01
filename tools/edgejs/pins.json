@@ -34,6 +34,38 @@
     {
       "file": "0004-free-retired-platform-states.patch",
       "sha256": "b611a414e1cae6e04ab2ce1759a4481cf52b95c563e095d44957250ed561eb00"
+    },
+    {
+      "file": "0005-fs-stat-keeps-the-first-error.patch",
+      "sha256": "0f558df04af3ad9f4c57b3a399a281764aaac546dc0d6cf01fc5d503a6b8bfe9"
+    },
+    {
+      "file": "0006-fs-symlink-error-carries-target-and-dest.patch",
+      "sha256": "3b03655a2b6e562e3a58a1e72c0f920efbc364f0c1c74b54380735498d6ce706"
+    },
+    {
+      "file": "0007-readable-wrap-forwards-the-first-key.patch",
+      "sha256": "abc48e2e97eea0688743d149f81d0c2c4fe1ae798161944ac335c9abb49be9d0"
+    },
+    {
+      "file": "0008-buffer-allocation-limit-and-range-error.patch",
+      "sha256": "93d2bb2732161f0bb2f7a4c9a4d42f6e1933c3ac2c8d8f82459d171354e1b85b"
+    },
+    {
+      "file": "0009-buffer-string-max-length-matches-node.patch",
+      "sha256": "90d2516536b3df409d0659fb80c8e6792f1a0006c9d2d643ab9add8c75cd2220"
+    },
+    {
+      "file": "0010-abort-listener-names-the-missing-method.patch",
+      "sha256": "8902f7d343be5fab3de11403295187b764fd8e80da530dbb9f6c6511f291dfdd"
+    },
+    {
+      "file": "0011-zstd-decompress-continues-into-the-next-frame.patch",
+      "sha256": "28f0c2e41279c6dc9c1a209d017072f58df19058e91787ccd18ba18ef4b16726"
+    },
+    {
+      "file": "0012-quickjs-napi-keeps-a-closed-handle-scope-until-its-parent-closes.patch",
+      "sha256": "39760dbc46619802b871a17b4570b63e5f39c2d101ddd47081263eb7aa97587b"
     }
   ]
 }

@@ -1,0 +1,52 @@
+--- a/src/internal_binding/binding_fs.cc
++++ b/src/internal_binding/binding_fs.cc
+@@ -1854,6 +1855,31 @@
+   return error;
+ }
+ 
++napi_value CreateUvExceptionValue(napi_env env, int errorno, const char* syscall, const char* path, const char* dest) {
++  napi_value error = CreateUvExceptionValue(env, errorno, syscall, path);
++  if (error == nullptr || IsUndefined(env, error) || dest == nullptr || *dest == '\0') return error;
++
++  std::string message;
++  napi_value message_value = nullptr;
++  if (napi_get_named_property(env, error, "message", &message_value) == napi_ok &&
++      ValueToUtf8(env, message_value, &message)) {
++    message.append(" -> '");
++    message.append(dest);
++    message.push_back('\'');
++    napi_value updated_message = nullptr;
++    if (napi_create_string_utf8(env, message.c_str(), message.size(), &updated_message) == napi_ok &&
++        updated_message != nullptr) {
++      napi_set_named_property(env, error, "message", updated_message);
++    }
++  }
++
++  napi_value dest_value = nullptr;
++  if (napi_create_string_utf8(env, dest, NAPI_AUTO_LENGTH, &dest_value) == napi_ok && dest_value != nullptr) {
++    napi_set_named_property(env, error, "dest", dest_value);
++  }
++  return error;
++}
++
+ void FinishFileHandleClose(FileHandleCloseReq* close_req, int result) {
+   if (close_req == nullptr) return;
+   FileHandleWrap* wrap = close_req->wrap;
+@@ -2835,8 +2861,6 @@
+           if (CallRaw(env, raw_name, 1, retry_argv, &retry_out, &retry_err)) {
+             raw_out = retry_out;
+             err = nullptr;
+-          } else if (retry_err != nullptr) {
+-            err = retry_err;
+           }
+         }
+       }
+@@ -3203,7 +3227,7 @@
+ #endif
+ 
+   if (err < 0) {
+-    napi_value error = CreateUvExceptionValue(env, err, "symlink", path.c_str());
++    napi_value error = CreateUvExceptionValue(env, err, "symlink", target.c_str(), path.c_str());
+     if (req_kind == ReqKind::kPromise) return MakeRejectedPromise(env, error);
+     CompleteReq(env, req_kind, req, oncomplete, error, Undefined(env));
+     if (req_kind == ReqKind::kCallback) return Undefined(env);

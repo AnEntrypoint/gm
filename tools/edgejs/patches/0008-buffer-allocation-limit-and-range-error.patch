@@ -1,0 +1,34 @@
+--- a/src/edge_buffer.cc
++++ b/src/edge_buffer.cc
+@@ -31,7 +31,11 @@
+ using edge::encoding_ids::kEncUtf8;
+ 
+ constexpr double kEdgeBufferMaxLength = 9007199254740991.0;
++#if defined(EDGE_NAPI_QUICKJS)
+ constexpr double kEdgeUnsafeArrayBufferAllocCap = 2147483647.0;
++#else
++constexpr double kEdgeUnsafeArrayBufferAllocCap = kEdgeBufferMaxLength;
++#endif
+ #if defined(EDGE_NAPI_QUICKJS)
+ constexpr size_t kEdgeStringMaxLength = 0x3fffffff;
+ constexpr const char* kEdgeStringMaxLengthHex = "0x3fffffff";
+@@ -1125,8 +1129,8 @@
+     napi_throw_range_error(env, "ERR_OUT_OF_RANGE", "The value is out of range");
+     return nullptr;
+   }
+-  if (size_double >= kEdgeUnsafeArrayBufferAllocCap) {
+-    napi_throw_error(env, "ERR_MEMORY_ALLOCATION_FAILED", "Array buffer allocation failed");
++  if (size_double > kEdgeUnsafeArrayBufferAllocCap) {
++    napi_throw_range_error(env, "ERR_MEMORY_ALLOCATION_FAILED", "Array buffer allocation failed");
+     return nullptr;
+   }
+ 
+@@ -1135,7 +1139,7 @@
+   if (unofficial_napi_create_uninitialized_arraybuffer(
+           env, size, ShouldZeroFillBuffers(env), &ab) != napi_ok ||
+       ab == nullptr) {
+-    napi_throw_error(env, "ERR_MEMORY_ALLOCATION_FAILED", "Array buffer allocation failed");
++    napi_throw_range_error(env, "ERR_MEMORY_ALLOCATION_FAILED", "Array buffer allocation failed");
+     return nullptr;
+   }
+   return ab;
