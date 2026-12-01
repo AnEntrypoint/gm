@@ -166,4 +166,53 @@ CheckResult check_row_peer(const std::string& binary) {
     return result;
 }
 
+CheckResult check_row_peer_unbound(const std::string& binary) {
+    CheckResult result;
+    const auto started = std::chrono::steady_clock::now();
+    const auto sandbox = make_workspace();
+    const auto workspace = sandbox / "ws";
+    std::filesystem::create_directories(workspace);
+    const auto argv_for = [&](const char* run) {
+        return std::vector<std::string>{binary, "serve", "--workspace", workspace.string(), "--run-dir", (workspace / "runs" / run).string()};
+    };
+    const auto open_session = [](Session& session) {
+        initialize_session(session, "gm-tool");
+        session.rpc("resources/read", json::Object{{"uri", "skill://gm/SKILL.md"}});
+    };
+    {
+        Session author(argv_for("author"), workspace, sandbox, 180000);
+        Session peer(argv_for("peer"), workspace, sandbox, 180000);
+        if (!author.started() || !peer.started()) {
+            result.failures.push_back("the two serves did not both start from " + binary);
+        } else {
+            open_session(author);
+            open_session(peer);
+            const json::Value opened = tool_json(author, "next_context", json::Object{});
+            if (text_at(opened, "run").empty()) {
+                result.failures.push_back("the author serve did not open its run: " + json::dump(opened).substr(0, 160));
+            } else {
+                const json::Value added = output_value(tool_json(author, "run_code", json::Object{{"format", "esm"}, {"timeoutMs", 60000}, {"body", "return await gm.prd_add({ title: 'unbound peer row' });"}}));
+                const std::string id = text_at(added, "output");
+                const json::Value heard = tool_json(peer, "next_context", json::Object{{"waitMs", 5000}});
+                const json::Value* pending = value_at(heard, "pending");
+                bool seen = false;
+                if (pending != nullptr && pending->is_array()) {
+                    for (const json::Value& record : pending->as_array()) {
+                        seen = seen || (text_at(record, "kind") == "row-added" && !id.empty() && text_at(record, "row") == id);
+                    }
+                }
+                if (id.empty()) result.failures.push_back("the author's prd_add returned no row id: " + json::dump(added).substr(0, 200));
+                if (!seen) result.failures.push_back("a peer that had not yet called next_context did not report row " + id + " added by the other serve: " + json::dump(heard).substr(0, 300));
+            }
+        }
+        author.stop();
+        peer.stop();
+    }
+    std::error_code ignored;
+    std::filesystem::remove_all(sandbox, ignored);
+    const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+    result.summary = "a row added while a second serve had not yet bound its run is reported by that serve's first next_context (wall " + std::to_string(wall) + " s)";
+    return result;
+}
+
 }
