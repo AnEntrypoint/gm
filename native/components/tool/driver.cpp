@@ -215,12 +215,17 @@ struct Timing {
     double wall = 0;
 };
 
+std::string shard_suffix() {
+    const auto shard = phase_b_shard();
+    return shard ? "-shard-" + std::to_string(shard->first) + "-of-" + std::to_string(shard->second) : std::string();
+}
+
 class Driver {
 public:
     Driver(fs::path root, fs::path build, std::string gm)
         : root_(std::move(root)), build_(std::move(build)), gm_(std::move(gm)),
           tool_(build_ / "native" / "components" / "tool" / "gm-tool"), logs_(build_ / "phase-b-logs"),
-          cache_path_(build_ / "phase-b-cache.txt"), durations_path_(build_ / "phase-b-durations.txt"),
+          cache_path_(build_ / ("phase-b-cache" + shard_suffix() + ".txt")), durations_path_(build_ / ("phase-b-durations" + shard_suffix() + ".txt")),
           marker_("phaseb-" + std::to_string(::getpid()) + "-" + std::to_string(Clock::now().time_since_epoch().count())) {}
 
     int run() {
