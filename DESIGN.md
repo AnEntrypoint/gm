@@ -1613,27 +1613,7 @@ Parity: status now carries startWall on both engines, so the job_status row no l
 
 Caveats, recorded: adoption trusts kill(pid, 0), so a pid reused by another process is adopted until the exit file appears; the native poller stops 10 ticks after a kill request, so a process that ignores the kill is left running; an adopted job whose timeoutMs equals the lifetime reports lifetime, where a fresh job reports timeout (the status does not record which limit applied); Windows has no wrapper and a job orphaned there settles as killed (not witnessed on Windows).
 
-## Embedded txiki.js runtime (2026-11-10)
-
-Owner instruction: swap the embedded QuickJS-NG engine for an embedded txiki.js runtime, keeping run_code, the LeafVerbs, the per-call deadline and the module loader as they are.
-
-- Pins (the ones thebird's scripts/vendor-txiki.mjs verified): txiki.js v26.11.0, libuv dd9f081cc55a4d83e2a976848d074f28ee5f34eb, quickjs-ng 7b5f588e0f9b643e2996f291bfc861abeaceddc2. tools/vendor-txiki.mjs checks each sha256 and writes native/third_party/txiki; native/third_party/quickjs-ng is removed.
-- Only txiki's runtime core is built. Its http client and server, websocket, tls, webcrypto, hashing, wasm, ffi, sqlite and miniz modules need libwebsockets, mbedtls, wamr, libffi, sqlite3, miniz and mimalloc, which are submodules the pins do not cover; their entry points are stubs (native/components/quickjs/txiki/txiki_stubs.c). gm.fetch stays the curl leaf.
-- gm does not call TJS_Initialize or TJS_Run: the first makes stdout unbuffered and the second owns the loop. The engine creates one runtime per call and turns its loop between job drains, so a body can await a timer.
-- A body sees the web globals (timers, URL, TextEncoder, structuredClone and the rest of txiki's polyfills) and console is gm's sink, so console output never reaches the protocol stream; alert, confirm and prompt are removed. txiki's host API `tjs` is a frozen, non-configurable global that cannot be removed: run_code shadows it with an unset parameter of the body function, so a body's own text reaches the host only through logged gm verbs, while an imported module or a leaf can still name it.
-- MSVC builds keep plain QuickJS-NG from the same pin (GMNEW_TXIKI OFF), because txiki's C sources are not built with MSVC. Windows, macOS and arm64 are not verified here.
-- A body's load error names its own line in either frame format. The vendored quickjs-ng (7b5f588) prints a frame as `at <anonymous> (<body>:L:C)`, where QuickJS-NG printed `at <body>:L:C`. load_error in native/components/quickjs/runcode.cpp matches `<body>:` and reports the body's line, as Node does (parity row `run_code syntax error`, 2026-11-10).
-
-## Bounded run_code output and repeat pointers (2026-11-11)
-
-Inside run_code, a read_file or run_shell result over 6000 characters is cut to its first 4500 and last 1500 characters; the whole text is kept at outputPath, and full: true returns it inline. An identical read_file call with no write verb (write_file, edit_file, fs_op, run_shell) between is answered with a pointer to its step, and fresh: true reads again. The bound keeps 154 of 202 run_shell results from 2026-11-11 whole. The Node tree (src/mcp.mjs) carries the same bound, pointer, descriptions and batching notice; the run_shell handler passes raw through, as native does. Both trees agree on the W23 and W24 bodies (probe: first read 6188 on Node, 6174 native; file dump 4683 on Node, 4671 native).
-
-## Owner decision 3 built: protocol 2026-07-28 behind a flag (2026-11-17)
-
-- Decision (2026-11-06): protocol 2026-07-28 is negotiated behind a capability flag that is off by default, with a witness test, and does not become the default until a client test exists.
-- Built (aecbd8c): the serve and worker flag `--protocol-2026-07-28 on|off`, read by switch_flag (native/components/host/options.cpp) and carried by the relay to its worker and to a re-exec. ServerOptions::protocol_2026_07_28 adds kFlaggedVersion to the versions initialize echoes and to server/discover's supportedVersions, after the 2025 versions. An unknown requested version still answers kAcceptedVersions.front() (2025-11-25), so the flag offers 2026-07-28 without making it the default. Only the version is negotiated; the 2026-07-28 result fields were already served (2026-11-10 decision). Another value than on or off is refused at start.
-- Witness: check-protocol-flag (flag off: 2026-07-28 answered 2025-11-25 and not listed; flag on: echoed and listed; unknown version 2025-11-25; "maybe" refused). The default stays off until a client test exists.
-
+Superseded: the embedded txiki.js runtime (2026-11-10) is removed; the code runner is edge.js, pinned in tools/edgejs/pins.json (specs/txiki-removal.md stage 5).
 
 ## run_code on edge.js, txiki removed (2026-11-28)
 
