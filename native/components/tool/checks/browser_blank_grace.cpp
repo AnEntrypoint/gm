@@ -15,7 +15,7 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr int kQuietMs = 7000;
-const char* const kCreate = "return JSON.stringify(await gm.playwriter_execute({ code: \"state.real = await context.newPage(); await state.real.goto('data:text/html,<title>real</title>'); state.blank = await context.newPage(); return 'READY ' + state.blank.url();\" }));";
+const char* const kCreate = "return JSON.stringify(await gm.playwriter_execute({ code: \"state.real = await context.newPage(); await state.real.goto('data:text/html,<title>real</title>'); const cdp = await context.browser().newBrowserCDPSession(); await cdp.send('Target.createTarget', { url: 'about:blank' }); await cdp.detach(); const blanks = context.pages().filter((p) => p.url() === 'about:blank'); state.blank = blanks[blanks.length - 1]; return 'READY ' + state.blank.url();\" }));";
 const char* const kProbe = "return JSON.stringify(await gm.playwriter_execute({ code: \"return state.blank.isClosed() ? 'BLANK CLOSED' : 'BLANK KEPT';\" }));";
 
 }
