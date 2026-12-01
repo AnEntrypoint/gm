@@ -17,6 +17,8 @@
 #include <sstream>
 #include <system_error>
 #include <thread>
+#include <fcntl.h>
+#include <sys/file.h>
 #include <unistd.h>
 
 namespace gm::tool {
@@ -26,6 +28,24 @@ namespace {
 constexpr std::uint64_t kCheckTimeoutMs = 600000;
 constexpr const char* kMutations = "clock-mutations";
 const std::set<std::string> kExclusive{"check-relay-reexec", "check-worker-growth","check-browser-scope", "check-lazy-browser", "check-browser-first-open", "check-browser-tabs-owner", "check-browser-idle-default", "check-browser-blank-grace", "check-browser-feedback", "check-browser-first-connect", "check-browser-start-reason", "check-browser-second-gate", "check-browser-ws-address", "check-gate-handoff", "check-browser-profile-cache", "check-browser-keeps-pages", "check-browser-session-restore", "check-browser-start-closing", "check-browser-log-bounds", "check-browser-fingerprint-mismatch", "check-browser-last-window", "check-browser-idle-handover", "check-browser-session-default"};
+
+class ExclusiveLock {
+public:
+    explicit ExclusiveLock(const fs::path& file) : fd_(::open(file.c_str(), O_RDWR | O_CREAT, 0644)) {
+        if (fd_ >= 0) ::flock(fd_, LOCK_EX);
+    }
+    ExclusiveLock(const ExclusiveLock&) = delete;
+    ExclusiveLock& operator=(const ExclusiveLock&) = delete;
+    ~ExclusiveLock() {
+        if (fd_ >= 0) {
+            ::flock(fd_, LOCK_UN);
+            ::close(fd_);
+        }
+    }
+
+private:
+    int fd_;
+};
 
 using Clock = std::chrono::steady_clock;
 
@@ -287,6 +307,7 @@ public:
         run_pool(pool);
         for (const auto& job : exclusive) {
             if (halted_.load()) break;
+            const ExclusiveLock lock(build_ / "phase-b-exclusive.lock");
             run_one(job);
         }
 
