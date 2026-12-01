@@ -215,13 +215,18 @@ std::optional<std::string> check_playwriter_launch(const fs::path& dir) {
     return std::nullopt;
 }
 
+bool playwriter_has_pin(const std::string& repo) {
+    const auto probe = proc::run({"git", "-C", repo, "cat-file", "-e", std::string(kPlaywriterPin) + "^{commit}"}, fs::path(repo), {}, 20000);
+    return probe.started && probe.exit_code == 0;
+}
+
 std::string local_playwriter_source() {
     const char* given = std::getenv("GMNEW_PLAYWRITER_SOURCE");
     if (given == nullptr || *given == '\0') return {};
     std::error_code ec;
     if (!fs::is_directory(fs::path(given) / ".git", ec)) return {};
-    const auto has_pin = proc::run({"git", "-C", given, "cat-file", "-e", std::string(kPlaywriterPin) + "^{commit}"}, fs::path(given), {}, 20000);
-    return has_pin.started && has_pin.exit_code == 0 ? std::string(given) : std::string{};
+    if (!playwriter_has_pin(given)) proc::run({"git", "-C", given, "fetch", "--quiet", "origin"}, fs::path(given), {}, 120000);
+    return playwriter_has_pin(given) ? std::string(given) : std::string{};
 }
 
 std::optional<std::string> install_playwriter_files(const fs::path& root) {
