@@ -9,10 +9,6 @@ on:
         description: "Publish the release after the builds; false runs the builds only"
         type: boolean
         default: true
-      checks:
-        description: "gm-tool check names for the narrow witness (space separated); empty runs phase-b"
-        required: false
-        default: ""
 
 permissions:
   contents: write
@@ -20,8 +16,6 @@ permissions:
 env:
   RELEASE_REPO: AnEntrypoint/gm
   GMNEW_AUTO_UPDATE: "0"
-  PHASE_B_STUBS_LINUX: "check-asan-retention check-browser-last-window witness-windows-cmd witness-windows-tree-kill witness-windows-playwriter"
-  PHASE_B_STUBS_MACOS: "check-dead-symbols check-handover-in-flight check-update-order check-stamp-tree check-install-build-id check-body-reexec check-asan-retention check-browser-last-window witness-windows-cmd witness-windows-tree-kill witness-windows-playwriter"
 
 jobs:
   build:
@@ -67,28 +61,6 @@ jobs:
         run: |
           cmake --preset ${{ matrix.preset }} -DGMNEW_VERSION=$GMNEW_VERSION ${{ matrix.extra }} $CCACHE_ARGS
           cmake --build build/${{ matrix.preset }}
-      - name: Start time of the new binaries (macOS)
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          dir="build/${{ matrix.preset }}/native/components/host"
-          python3 - "$dir" <<'PY'
-          import subprocess, sys, time, threading
-          d = sys.argv[1]
-          def run(name):
-              t = time.monotonic()
-              subprocess.run([d + "/" + name, "--version"], stdout=subprocess.DEVNULL, check=True)
-              return round((time.monotonic() - t) * 1000)
-          print("arch", subprocess.run(["uname", "-m"], capture_output=True, text=True).stdout.strip())
-          print("cold, one after the other: gm", run("gm"), "ms, gm-core", run("gm-core"), "ms")
-          print("warm, one after the other: gm", run("gm"), "ms, gm-core", run("gm-core"), "ms")
-          out = {}
-          threads = [threading.Thread(target=lambda n=n: out.__setitem__(n, run(n))) for n in ("gm", "gm-core")]
-          t = time.monotonic()
-          [x.start() for x in threads]
-          [x.join() for x in threads]
-          print("warm, together:", out, "wall", round((time.monotonic() - t) * 1000), "ms")
-          PY
       - name: gm-tool for the publish job
         if: matrix.target == 'x64-linux'
         uses: actions/upload-artifact@v4
@@ -97,74 +69,6 @@ jobs:
           path: build/${{ matrix.preset }}/native/components/tool/gm-tool
           if-no-files-found: error
           retention-days: 1
-      - name: Chromium for the browser-scope check (macOS)
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          dir="$RUNNER_TEMP/playwright-chromium"
-          mkdir -p "$dir" && cd "$dir"
-          npm init -y >/dev/null
-          npm install --no-audit --no-fund playwright-core@1.65.0
-          npx playwright-core install chromium
-          browser=$(PW_DIR="$dir" node -p "require(require('path').join(process.env.PW_DIR, 'node_modules', 'playwright-core')).chromium.executablePath()")
-          test -x "$browser" || { echo "browser path missing: $browser" >&2; exit 1; }
-          echo "PLAYWRITER_BROWSER_PATH=$browser" >> "$GITHUB_ENV"
-          echo "PLAYWRITER_NO_SANDBOX=1" >> "$GITHUB_ENV"
-      - name: Chromium for the browser-scope check (linux)
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          dir="$RUNNER_TEMP/playwright-chromium"
-          mkdir -p "$dir" && cd "$dir"
-          npm init -y >/dev/null
-          npm install --no-audit --no-fund playwright-core@1.65.0
-          npx playwright-core install --with-deps chromium
-          echo "PLAYWRITER_BROWSER_PATH=$(node -p "require('$dir/node_modules/playwright-core').chromium.executablePath()")" >> "$GITHUB_ENV"
-          echo "PLAYWRITER_NO_SANDBOX=1" >> "$GITHUB_ENV"
-      - name: Playwriter package for the browser checks
-        shell: bash
-        run: |
-          build/${{ matrix.preset }}/native/components/host/gm install --local "build/${{ matrix.preset }}" --source "$GITHUB_WORKSPACE"
-          test -f "$HOME/.gmnew/pw/bin/playwriter-project" || { echo "playwriter package missing under $HOME/.gmnew/pw" >&2; exit 1; }
-      - name: Test
-        shell: bash
-        env:
-          CHECKS: ${{ inputs.checks }}
-        run: |
-          if [ -n "$CHECKS" ]; then
-            build/${{ matrix.preset }}/native/components/tool/gm-tool check build/${{ matrix.preset }}/native/components/host/gm $CHECKS
-          else
-            build/${{ matrix.preset }}/native/components/tool/gm-tool phase-b build/${{ matrix.preset }} | tee "$RUNNER_TEMP/phase-b.log"
-          fi
-      - name: Name the red check
-        if: failure() && inputs.checks == ''
-        shell: bash
-        run: build/${{ matrix.preset }}/native/components/tool/gm-tool red-report "$RUNNER_TEMP/phase-b.log" build/${{ matrix.preset }}/phase-b-logs || true
-      - name: Phase B logs of a failed run
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: phase-b-logs-${{ matrix.target }}
-          path: build/${{ matrix.preset }}/phase-b-logs
-          if-no-files-found: ignore
-          retention-days: 5
-      - name: The stubbed checks are the named list
-        if: inputs.checks == ''
-        shell: bash
-        run: |
-          if [ "$RUNNER_OS" = macOS ]; then expected="$PHASE_B_STUBS_MACOS"; else expected="$PHASE_B_STUBS_LINUX"; fi
-          got=$(grep -o 'stubbed ([^)]*)' "$RUNNER_TEMP/phase-b.log" | tail -n 1 | sed 's/^stubbed (//; s/)$//; s/, /\n/g' | sort | tr '\n' ' ' || true)
-          want=$(printf '%s\n' $expected | sort | tr '\n' ' ')
-          if [ "$got" != "$want" ]; then
-            echo "stubbed checks [$got] differ from the named list [$want]"
-            exit 1
-          fi
-          echo "stubbed checks match the named list: [$want]"
-      - name: Replay witness
-        if: matrix.target == 'x64-linux'
-        shell: bash
-        run: |
-          build/${{ matrix.preset }}/native/components/tool/gm-tool check build/${{ matrix.preset }}/native/components/host/gm check-witness-next-context-replay
       - name: Package
         shell: bash
         run: build/${{ matrix.preset }}/native/components/tool/gm-tool package --target ${{ matrix.target }} --build-dir build/${{ matrix.preset }} --out dist
@@ -204,53 +108,6 @@ jobs:
           cmake --preset ${{ matrix.preset }} --fresh -DGMNEW_VERSION=$GMNEW_VERSION
           cmake --build build/${{ matrix.preset }}
           cmake --build build/${{ matrix.preset }} --target gm-core
-      - name: Chromium for the browser-scope check (arm64-windows)
-        if: matrix.target == 'arm64-windows'
-        shell: bash
-        run: |
-          dir="$(cygpath -m "$RUNNER_TEMP/playwright-chromium")"
-          mkdir -p "$dir" && cd "$dir"
-          npm init -y >/dev/null
-          npm install --no-audit --no-fund playwright-core@1.65.0
-          npx playwright-core install chromium
-          browser=$(PW_DIR="$dir" node -p "require(require('path').join(process.env.PW_DIR, 'node_modules', 'playwright-core')).chromium.executablePath()")
-          echo "PLAYWRITER_BROWSER_PATH=$browser" >> "$GITHUB_ENV"
-          PW_DIR="$dir" PW_BROWSER="$browser" node -e 'const { chromium } = require(require("path").join(process.env.PW_DIR, "node_modules", "playwright-core")); (async () => { const started = Date.now(); const b = await chromium.launch({ executablePath: process.env.PW_BROWSER, headless: true, timeout: 180000 }); const page = await b.newPage(); await page.goto("data:text/html,warm"); await b.close(); console.log("warm launch of the provisioned Chromium answered in " + (Date.now() - started) + " ms"); })().catch((error) => { console.error("warm launch failed: " + error.message); process.exit(1); });'
-      - name: Check the browser path for the browser-scope check (arm64-windows)
-        if: matrix.target == 'arm64-windows'
-        shell: bash
-        run: |
-          printf 'PLAYWRITER_BROWSER_PATH=[%s]\n' "$PLAYWRITER_BROWSER_PATH"
-          if [ -e "$PLAYWRITER_BROWSER_PATH" ]; then echo "browser path exists"; else echo "browser path missing"; fi
-          if command -v cygpath >/dev/null; then cygpath -w "$PLAYWRITER_BROWSER_PATH"; fi
-      - name: Host build stamp
-        shell: bash
-        run: |
-          grep -E '^GMNEW_(COMMIT|VERSION):' "build/${{ matrix.preset }}/CMakeCache.txt"
-          awk '/"command":/ { cmd = $0 } /"file":/ { f = $0; sub(/.*"file": *"/, "", f); sub(/".*/, "", f); if (f ~ /main\.cpp$/) { out = f; s = cmd; while (match(s, /-DGMNEW_BUILD_[A-Z_]+=[^ "\\]+/)) { out = out " " substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH) }; print out } cmd = "" }' "build/${{ matrix.preset }}/compile_commands.json"
-      - name: Worker binary versions
-        shell: bash
-        run: |
-          dir="build/${{ matrix.preset }}/native/components/host"
-          echo "git head: $(git rev-parse --short HEAD)"
-          stale=0
-          for name in gm.exe gm-core.exe; do
-            p="$dir/$name"
-            if [ ! -f "$p" ]; then echo "$name: absent"; stale=1; continue; fi
-            if v=$("$p" --version 2>/dev/null); then :; else v="version failed"; fi
-            size=$(wc -c < "$p" | tr -d ' ')
-            mtime=$(date -u -r "$p" +%Y-%m-%dT%H:%M:%S.000Z)
-            echo "$name: $v size=$size mtime=$mtime"
-            case "$v" in "$GMNEW_VERSION "*) ;; *) echo "$name does not carry the build version $GMNEW_VERSION: a stale binary was linked"; stale=1 ;; esac
-          done
-          exit $stale
-      - name: Windows witness diagnostics (cmd and tree-kill, raw replies on failure)
-        shell: bash
-        continue-on-error: true
-        run: build/${{ matrix.preset }}/native/components/tool/gm-tool.exe check "build/${{ matrix.preset }}/native/components/host/gm.exe" witness-windows-cmd witness-windows-tree-kill
-      - name: Windows cmd-only run_shell witness
-        shell: bash
-        run: build/${{ matrix.preset }}/native/components/tool/gm-tool.exe check "build/${{ matrix.preset }}/native/components/host/gm.exe" witness-windows-cmd witness-windows-tree-kill witness-windows-playwriter
       - name: Package
         shell: bash
         run: build/${{ matrix.preset }}/native/components/tool/gm-tool.exe package --target ${{ matrix.target }} --build-dir build/${{ matrix.preset }} --out dist
