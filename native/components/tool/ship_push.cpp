@@ -42,7 +42,17 @@ std::string trim_line(std::string text) {
 std::string git_line(const fs::path& root, const std::vector<std::string>& args) { return trim_line(git_output(root, args).value_or("")); }
 
 bool origin_main_contains_head(const fs::path& root) {
-    if (!git_output(root, {"fetch", "-q", "origin", "main"})) return false;
+    constexpr int kFetchAttempts = 4;
+    bool fetched = false;
+    for (int attempt = 1; attempt <= kFetchAttempts && !fetched; ++attempt) {
+        if (attempt > 1) {
+            std::printf("ship: fetching origin main failed; attempt %d of %d in %d s\n", attempt, kFetchAttempts, attempt * 5);
+            std::fflush(stdout);
+            std::this_thread::sleep_for(std::chrono::seconds(attempt * 5));
+        }
+        fetched = git_output(root, {"fetch", "-q", "origin", "main"}).has_value();
+    }
+    if (!fetched) return false;
     return git_output(root, {"merge-base", "--is-ancestor", "origin/main", "HEAD"}).has_value();
 }
 
