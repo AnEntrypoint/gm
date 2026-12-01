@@ -29,14 +29,14 @@ constexpr std::uint64_t kCheckTimeoutMs = 600000;
 constexpr const char* kMutations = "clock-mutations";
 const std::set<std::string> kExclusive{"check-relay-reexec", "check-worker-growth","check-browser-scope", "check-lazy-browser", "check-browser-first-open", "check-browser-tabs-owner", "check-browser-idle-default", "check-browser-blank-grace", "check-browser-feedback", "check-browser-first-connect", "check-browser-start-reason", "check-browser-second-gate", "check-browser-ws-address", "check-gate-handoff", "check-browser-profile-cache", "check-browser-keeps-pages", "check-browser-session-restore", "check-browser-start-closing", "check-browser-log-bounds", "check-browser-fingerprint-mismatch", "check-browser-last-window", "check-browser-idle-handover", "check-browser-session-default"};
 
-class ExclusiveLock {
+class PhaseLock {
 public:
-    explicit ExclusiveLock(const fs::path& file) : fd_(::open(file.c_str(), O_RDWR | O_CREAT, 0644)) {
-        if (fd_ >= 0) ::flock(fd_, LOCK_EX);
+    PhaseLock(const fs::path& file, int operation) : fd_(::open(file.c_str(), O_RDWR | O_CREAT, 0644)) {
+        if (fd_ >= 0) ::flock(fd_, operation);
     }
-    ExclusiveLock(const ExclusiveLock&) = delete;
-    ExclusiveLock& operator=(const ExclusiveLock&) = delete;
-    ~ExclusiveLock() {
+    PhaseLock(const PhaseLock&) = delete;
+    PhaseLock& operator=(const PhaseLock&) = delete;
+    ~PhaseLock() {
         if (fd_ >= 0) {
             ::flock(fd_, LOCK_UN);
             ::close(fd_);
@@ -307,7 +307,6 @@ public:
         run_pool(pool);
         for (const auto& job : exclusive) {
             if (halted_.load()) break;
-            const ExclusiveLock lock(build_ / "phase-b-exclusive.lock");
             run_one(job);
         }
 
@@ -394,6 +393,7 @@ private:
     }
 
     bool run_one(const Job& job) {
+        const PhaseLock lock(build_ / "phase-b-exclusive.lock", kExclusive.count(job.name) != 0 ? LOCK_EX : LOCK_SH);
         const std::string entry = "GM_CHECK_TREE=" + marker_ + "-" + std::to_string(serial_.fetch_add(1));
         const auto at = Clock::now();
         std::vector<std::string> argv{"env", entry, "HOME=" + check_home_.string()};
