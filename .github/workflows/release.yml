@@ -244,6 +244,10 @@ jobs:
             case "$v" in "$GMNEW_VERSION "*) ;; *) echo "$name does not carry the build version $GMNEW_VERSION: a stale binary was linked"; stale=1 ;; esac
           done
           exit $stale
+      - name: Windows witness diagnostics (cmd and tree-kill, raw replies on failure)
+        shell: bash
+        continue-on-error: true
+        run: build/${{ matrix.preset }}/native/components/tool/gm-tool.exe check "build/${{ matrix.preset }}/native/components/host/gm.exe" witness-windows-cmd witness-windows-tree-kill
       - name: Windows cmd-only run_shell witness
         shell: bash
         run: build/${{ matrix.preset }}/native/components/tool/gm-tool.exe check "build/${{ matrix.preset }}/native/components/host/gm.exe" witness-windows-cmd witness-windows-tree-kill witness-windows-playwriter
