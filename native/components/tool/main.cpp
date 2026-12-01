@@ -130,10 +130,21 @@ int run_checks(const std::vector<std::string>& args) {
 
 }
 
+void default_playwriter_sandbox() {
+#if !defined(_WIN32)
+    if (std::getenv("PLAYWRITER_NO_SANDBOX") != nullptr) return;
+    std::ifstream restricted("/proc/sys/kernel/apparmor_restrict_unprivileged_userns");
+    std::string value;
+    std::getline(restricted, value);
+    if (value == "1") setenv("PLAYWRITER_NO_SANDBOX", "1", 1);
+#endif
+}
+
 int main(int argc, char** argv) {
     const std::vector<std::string> args(argv + 1, argv + argc);
     if (args.empty()) return usage();
     const std::string& command = args[0];
+    default_playwriter_sandbox();
     if (command == "check") return run_checks(args);
     const auto root = checkout_root();
     if (command == "gate") return gm::tool::gate_command(root);
