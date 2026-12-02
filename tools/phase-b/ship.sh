@@ -27,8 +27,11 @@ GATE_TREE=$TREE-timing GATE_EXCLUSIVE=1 part gm-ship-timing sh -c "HOME=$SCRATCH
 (GATE_TREE=$TREE-asan part gm-ship-asan sh -c "cmake --build build/asan --target gm gm-core -j2 && env -u LD_PRELOAD GMNEW_ASAN_PROBE=1 $BUILD/native/components/tool/gm-tool check build/asan/native/components/host/gm $ASAN") &
 asan_pid=$!
 for shard in 1 2; do
-  GATE_TREE=$TREE-shard$shard GM_PHASE_B_SHARD=$shard/2 GM_PHASE_B_ELSEWHERE="$TIMING $COPY $ASAN" part gm-ship-$shard "$BUILD/native/components/tool/gm-tool" phase-b "$BUILD"
+  (GATE_TREE=$TREE-shard$shard GM_PHASE_B_SHARD=$shard/2 GM_PHASE_B_ELSEWHERE="$TIMING $COPY $ASAN" part gm-ship-$shard "$BUILD/native/components/tool/gm-tool" phase-b "$BUILD") &
+  eval "shard_pid_$shard=\$!"
 done
+wait "$shard_pid_1" || { echo "SHIP_PART gm-ship-1 failed"; wait "$shard_pid_2"; exit 1; }
+wait "$shard_pid_2" || { echo "SHIP_PART gm-ship-2 failed"; exit 1; }
 wait "$asan_pid" || { echo "SHIP_PART gm-ship-asan failed"; exit 1; }
 for shard in 1 2; do
   [ "$(head -n 1 "$BUILD/phase-b-shard-$shard-of-2.pass" 2>/dev/null)" = "$(git rev-parse HEAD)" ] || { echo "SHIP_PART shard $shard does not name HEAD"; exit 1; }
