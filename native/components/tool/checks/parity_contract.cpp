@@ -342,7 +342,7 @@ void w16(const Context& context, Row& row) {
     auto session = open_session(context, "w16", row);
     if (!session) return;
     ready(*session, row);
-    Sleeper sleeper("6");
+    Sleeper sleeper("30");
     const std::string body = "let n = 0; for (;;) { n += 1; const r = await gm.job_status({ pid: " + std::to_string(sleeper.pid()) +
                              ", waitMs: 1000 }); if (r.state !== 'running') return { calls: n, state: r.state }; }";
     const json::Value reply = run_body(*session, body);
