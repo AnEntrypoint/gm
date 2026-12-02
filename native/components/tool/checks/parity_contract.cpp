@@ -34,6 +34,11 @@ struct Context {
 };
 
 std::string clip(const json::Value& value) { return json::dump(value).substr(0, 300); }
+std::string relay_stderr(const Session& session) {
+    const std::string text = session.stderr_text();
+    const std::size_t at = text.find("ERROR: AddressSanitizer");
+    return " relay stderr: " + (at == std::string::npos ? tail_of(text, 1500) : text.substr(at, 2500));
+}
 
 std::unique_ptr<Session> open_session(const Context& context, const std::string& id, Row& row) {
     const fs::path home = context.sandbox / id;
@@ -87,7 +92,7 @@ std::string first_text(const json::Value& reply) {
 
 void ready(Session& session, Row& row) {
     const json::Value skill = read_resource(session, "skill://gm/SKILL.md");
-    row.expect(!first_text(skill).empty(), "resources/read of skill://gm/SKILL.md returned no skill text, so the gate was not cleared: " + clip(skill));
+    row.expect(!first_text(skill).empty(), "resources/read of skill://gm/SKILL.md returned no skill text, so the gate was not cleared: " + clip(skill) + " relay stderr: " + tail_of(session.stderr_text(), 1500));
     call(session, "next_context", json::Object{});
 }
 
@@ -189,9 +194,9 @@ void w4(const Context& context, Row& row) {
     read_resource(*session, "skill://gm/SKILL.md");
     const json::Value after = run_body(*session, "return 3;");
     row.line = std::string("first refused ") + (refused ? "yes" : "no") + "; second refused " + (refused_again ? "yes" : "no") + "; after the read ok " + (is_true(after, "ok") ? "true" : "false");
-    row.expect(is_false(first, "ok") && refused, "the first run_code before the skill read was not refused: " + clip(first));
-    row.expect(is_false(again, "ok") && refused_again, "the second run_code before the skill read passed; every run_code is refused until the read: " + clip(again));
-    row.expect(is_true(after, "ok"), "the run_code after the skill read was refused: " + clip(after));
+    row.expect(is_false(first, "ok") && refused, "the first run_code before the skill read was not refused: " + clip(first) + relay_stderr(*session));
+    row.expect(is_false(again, "ok") && refused_again, "the second run_code before the skill read passed; every run_code is refused until the read: " + clip(again) + relay_stderr(*session));
+    row.expect(is_true(after, "ok"), "the run_code after the skill read was refused: " + clip(after) + relay_stderr(*session));
 }
 
 void w5(const Context& context, Row& row) {
@@ -202,7 +207,7 @@ void w5(const Context& context, Row& row) {
     const json::Value unchanged = call(*session, "next_context", json::Object{});
     const std::string keys = joined(keys_of(unchanged), ",");
     row.line = "repeat keys " + keys;
-    row.expect(value_at(first, "rules") != nullptr && value_at(first, "prefixSha") != nullptr, "the first next_context is not a full reply with prefixSha: " + clip(first));
+    row.expect(value_at(first, "rules") != nullptr && value_at(first, "prefixSha") != nullptr, "the first next_context is not a full reply with prefixSha: " + clip(first) + relay_stderr(*session));
     row.expect(is_true(unchanged, "unchanged") && keys == "ok,run,steps,stepsLeft,unchanged", "the repeat next_context is not the unchanged reply: " + clip(unchanged));
 }
 
@@ -232,7 +237,7 @@ void w7(const Context& context, Row& row) {
     const json::Value again = call(*session, "finish", json::Object{{"witness", "again"}});
     row.line = "finish " + clip(finished).substr(0, 120);
     row.expect(is_true(finished, "ok") && is_true(finished, "finished") && text_at(finished, "output") == "parity witness", "finish did not end the run with its witness: " + clip(finished));
-    row.expect(is_true(again, "refused"), "a second finish was not refused: " + clip(again));
+    row.expect(is_true(again, "refused"), "a second finish was not refused: " + clip(again) + relay_stderr(*session));
 }
 
 void w8(const Context& context, Row& row) {
@@ -256,8 +261,8 @@ void w9(const Context& context, Row& row) {
     const std::string message = text_at(missing, "error.message");
     row.line = "unknown skill code " + std::to_string(static_cast<long long>(code)) + " message " + message;
     row.expect(skill.rfind("---\nname:", 0) == 0, "skill://gm/SKILL.md does not start with frontmatter name: " + skill.substr(0, 40));
-    row.expect(!workflows.empty(), "skill://gm/WORKFLOWS.md is empty: " + clip(workflows_reply));
-    row.expect(code == -32002 && message == "resource not found: skill://nope/X.md", "an unknown skill did not answer -32002 resource not found: " + clip(missing));
+    row.expect(!workflows.empty(), "skill://gm/WORKFLOWS.md is empty: " + clip(workflows_reply) + relay_stderr(*session));
+    row.expect(code == -32002 && message == "resource not found: skill://nope/X.md", "an unknown skill did not answer -32002 resource not found: " + clip(missing) + relay_stderr(*session));
 }
 
 void w10_w13(const Context& context, Row& row) {
