@@ -24,6 +24,9 @@ namespace {
 namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
 
+const std::string kPlatformTarget = gm::platform_target();
+
+#if defined(__linux__)
 constexpr const char* kOffered = "ffff222-9999999999";
 constexpr std::uint64_t kOfferedCommitted = 4102444800;
 constexpr long long kDownloadWaitMs = 20000;
@@ -32,8 +35,6 @@ constexpr long long kWorkerLimitMs = 15000;
 constexpr long long kGoneLimitMs = 10000;
 constexpr const char* kReexecMarker = "re-executing the relay";
 constexpr const char* kPointedMarker = "the install now points at";
-
-const std::string kPlatformTarget = gm::platform_target();
 
 std::string read_bytes(const fs::path& file) {
     std::ifstream in(file, std::ios::binary);
@@ -62,10 +63,11 @@ bool stage_build(const fs::path& dir, const fs::path& host, const fs::path& repo
     }
     return true;
 }
+#endif
 
 }
 
-CheckResult check_handover_in_flight(const std::string& binary) {
+CheckResult check_handover_in_flight([[maybe_unused]] const std::string& binary) {
     CheckResult result;
 #if !defined(__linux__)
     result.summary = "skipped (not on this platform: the check stages a fifo archive and watches /proc, which this platform lacks)";

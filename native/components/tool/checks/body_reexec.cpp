@@ -20,6 +20,9 @@ namespace {
 namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
 
+const std::string kPlatformTarget = gm::platform_target();
+
+#if defined(__linux__)
 constexpr long long kBodySeconds = 5;
 constexpr long long kWaitMarkerLimitMs = 6000;
 constexpr long long kHoldMs = 1000;
@@ -28,8 +31,6 @@ constexpr long long kReexecLimitMs = 20000;
 constexpr long long kWorkerLimitMs = 15000;
 constexpr const char* kReexecMarker = "re-executing the relay on the new build";
 constexpr const char* kWaitMarker = "re-executing waits for 1 running body job";
-
-const std::string kPlatformTarget = gm::platform_target();
 
 std::string read_bytes(const fs::path& file) {
     std::ifstream in(file, std::ios::binary);
@@ -69,10 +70,11 @@ long long worker_under(long long relay, const std::string& version) {
 long long ms_since(Clock::time_point at) {
     return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - at).count();
 }
+#endif
 
 }
 
-CheckResult check_body_reexec(const std::string& binary) {
+CheckResult check_body_reexec([[maybe_unused]] const std::string& binary) {
     CheckResult result;
 #if !defined(__linux__)
     result.summary = "skipped (not on this platform: the check watches /proc for the worker, which this platform lacks)";

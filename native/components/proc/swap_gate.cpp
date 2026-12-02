@@ -11,10 +11,11 @@ namespace gm::proc {
 namespace {
 
 constexpr long long kSwapLimitKbps = 1000;
+
+#if defined(__linux__)
 constexpr std::uint64_t kSampleTimeoutMs = 15000;
 constexpr std::chrono::seconds kPollInterval{5};
 
-#if defined(__linux__)
 bool load_below_cores() {
     std::ifstream loadavg("/proc/loadavg");
     double one_minute = 0;
