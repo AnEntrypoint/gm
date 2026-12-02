@@ -69,6 +69,7 @@ gm is one long-horizon worker: an MCP server that runs a task as one append-only
 
 - Windows, macOS and arm64 builds are not verified on this host (Linux x86_64; no Windows, macOS, arm64 or clang toolchain, measured 2026-11-12). Hosted CI builds them (.github/workflows/release.yml); gh run list shows its runs.
 - Turn-end release is an MCP event (2026-11-12, owner decision): a lazy server is released when a run ends unless its config sets releaseAtRunEnd false, which defaults/mcp.json does for playwriter because Chrome disposes a connection's contexts when the connection closes (check-turn-end-release).
+- TSan cannot run on this host (aarch64 Linux, randomize_va_space 2; checked 2026-12-02): setarch -R and unshare -Ur both fail with EPERM, so a `tsan` preset binary aborts at startup with "encountered an incompatible memory layout but was unable to disable ASLR". A race run needs a host that allows ASLR to be disabled. ASan runs here (env -u LD_PRELOAD), and it found the SkillCache race.
 - The playwriter execute tool returns a value only for one expression, or for an async arrow that returns. A top-level const or let yields "no output"; keep values in `state`.
 
 ## Owner decisions (2026-11-06, through orchestrate)
