@@ -285,8 +285,8 @@ void w11(const Context& context, Row& row) {
     call(*session, "finish", json::Object{{"witness", "parity witness text"}});
     const std::string after = first_text(read_resource(*session, uri));
     row.line = "witness before finish code " + std::to_string(static_cast<long long>(number_of(before, "error.code", 0))) + "; after finish " + after;
-    row.expect(number_of(before, "error.code", 0) == -32002, "the witness before finish is not -32002: " + clip(before));
-    row.expect(after == "parity witness text", "the witness after finish is not the finish witness: " + after.substr(0, 200));
+    row.expect(number_of(before, "error.code", 0) == -32002, "the witness before finish is not -32002: " + clip(before) + " relay stderr: " + tail_of(session->stderr_text(), 800));
+    row.expect(after == "parity witness text", "the witness after finish is not the finish witness: " + after.substr(0, 200) + " relay stderr: " + tail_of(session->stderr_text(), 800));
 }
 
 void w12(const Context& context, Row& row) {
