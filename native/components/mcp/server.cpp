@@ -3473,6 +3473,7 @@ struct Server::State {
                 std::find(kLogLevels.begin(), kLogLevels.end(), level->as_string()) == kLogLevels.end()) {
                 throw RpcError(-32602, "unknown log level: " + text_or_undefined(level));
             }
+            std::lock_guard guard(mu);
             log_level = level->as_string();
             auto queued = std::move(queued_notices);
             queued_notices.clear();
