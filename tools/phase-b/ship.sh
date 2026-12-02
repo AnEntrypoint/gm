@@ -6,6 +6,10 @@ TIMING="check-idle-cpu check-worker-growth"
 COPY="check-update-checkout check-update-checked check-handover-in-flight check-relay-reexec"
 ASAN="check-asan-retention"
 SCRATCH=${GM_SCRATCH:-/workspace/tmp/gm}
+NINJA_DIR=${NINJA_DIR:-/config/tmp/ninja-venv/bin}
+[ -x "$NINJA_DIR/ninja" ] && PATH="$NINJA_DIR:$PATH"
+export PATH
+command -v ninja >/dev/null || { echo "ship: ninja is not on PATH; set NINJA_DIR to the directory that holds it"; exit 1; }
 [ -n "$1" ] && tail --pid="$1" -f /dev/null
 TREE=$(git rev-parse --short HEAD)
 export TMPDIR=$SCRATCH GMNEW_EDGEJS_DIR=${GMNEW_EDGEJS_DIR:-$SCRATCH/edgejs}
