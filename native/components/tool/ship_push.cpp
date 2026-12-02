@@ -110,6 +110,19 @@ bool enough_space(const fs::path& where) {
     return false;
 }
 
+std::vector<std::string> copy_cache_arguments(const fs::path& copy) {
+#if defined(_WIN32)
+    static_cast<void>(copy);
+    return {};
+#else
+    const char* launcher = std::getenv("GM_SHIP_CCACHE");
+    std::error_code ec;
+    if (launcher == nullptr || *launcher == '\0' || !fs::exists(launcher, ec)) return {};
+    setenv("CCACHE_BASEDIR", copy.string().c_str(), 1);
+    return {"-DCMAKE_C_COMPILER_LAUNCHER=" + std::string(launcher), "-DCMAKE_CXX_COMPILER_LAUNCHER=" + std::string(launcher)};
+#endif
+}
+
 bool phase_b_on_copy(const fs::path& root, const std::string& commit) {
     const char* seam = std::getenv("GM_SHIP_PHASE_B");
     const bool seamed = seam != nullptr && *seam != '\0';
@@ -131,7 +144,9 @@ bool phase_b_on_copy(const fs::path& root, const std::string& commit) {
         std::printf("phase-b: GM_SHIP_PHASE_B ran in the copy and %s\n", ok ? "passed" : "failed");
     } else {
         const std::string version = git_line(copy, {"rev-parse", "--short=7", "HEAD"}) + "-1";
-        const auto configured = run_in(copy, {"cmake", "--preset", "release", "-DGMNEW_VERSION=" + version});
+        std::vector<std::string> argv{"cmake", "--preset", "release", "-DGMNEW_VERSION=" + version};
+        for (const std::string& argument : copy_cache_arguments(copy)) argv.push_back(argument);
+        const auto configured = run_in(copy, argv);
         if (!succeeded(configured)) std::printf("phase-b: configure of the copy failed: %s\n", configured.err.substr(0, 400).c_str());
         ok = succeeded(configured) && phase_b_command(copy, copy / "build" / "release") == 0;
     }

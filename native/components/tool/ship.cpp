@@ -108,7 +108,7 @@ int phase_b_command(const fs::path& root, const fs::path& build) {
         std::puts("phase-b: configure failed");
         return 1;
     }
-    if (!succeeded(run_in(root, {"cmake", "--build", build.string(), "-j", "8"}))) {
+    if (!succeeded(run_in(root, {"cmake", "--build", build.string(), "-j", "2"}))) {
         std::puts("phase-b: build failed");
         return 1;
     }

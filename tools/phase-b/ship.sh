@@ -10,6 +10,8 @@ NINJA_DIR=${NINJA_DIR:-/config/tmp/ninja-venv/bin}
 [ -x "$NINJA_DIR/ninja" ] && PATH="$NINJA_DIR:$PATH"
 export PATH
 command -v ninja >/dev/null || { echo "ship: ninja is not on PATH; set NINJA_DIR to the directory that holds it"; exit 1; }
+CCACHE_BIN=${CCACHE_BIN:-/config/tmp/ccache-bin/ccache}
+[ -x "$CCACHE_BIN" ] && export GM_SHIP_CCACHE="$CCACHE_BIN" CCACHE_DIR=${CCACHE_DIR:-$SCRATCH/ccache} CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-6G}
 [ -n "$1" ] && tail --pid="$1" -f /dev/null
 TREE=$(git rev-parse --short HEAD)
 export TMPDIR=$SCRATCH GMNEW_EDGEJS_DIR=${GMNEW_EDGEJS_DIR:-$SCRATCH/edgejs}
