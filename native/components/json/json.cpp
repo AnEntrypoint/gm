@@ -2,6 +2,7 @@
 
 #include <charconv>
 #include <cmath>
+#include <cstdlib>
 
 namespace gm::json {
 
@@ -116,11 +117,14 @@ private:
             while (pos_ < text_.size() && text_[pos_] >= '0' && text_[pos_] <= '9') ++pos_;
             if (pos_ == digits) return fail("invalid number");
         }
-        double number = 0;
-        auto res = std::from_chars(text_.data() + start, text_.data() + pos_, number);
-        if (res.ec == std::errc::result_out_of_range) {
+        const std::string literal(text_.data() + start, pos_ - start);
+        char* parsed_end = nullptr;
+        double number = std::strtod(literal.c_str(), &parsed_end);
+        const std::string mantissa = literal.substr(0, literal.find_first_of("eE"));
+        const bool out_of_range = std::fabs(number) == HUGE_VAL || (number == 0 && mantissa.find_first_of("123456789") != std::string::npos);
+        if (out_of_range) {
             number = text_[start] == '-' ? -HUGE_VAL : HUGE_VAL;
-            if (std::fabs(number) == HUGE_VAL && res.ptr == text_.data() + pos_) {
+            if (std::fabs(number) == HUGE_VAL && parsed_end == literal.c_str() + literal.size()) {
                 bool tiny = false;
                 for (std::size_t i = start; i < pos_; ++i) {
                     if (text_[i] == 'e' || text_[i] == 'E') {
@@ -130,7 +134,7 @@ private:
                 }
                 if (tiny) number = 0;
             }
-        } else if (res.ec != std::errc()) {
+        } else if (parsed_end == literal.c_str()) {
             return fail("invalid number");
         }
         return Value(number);
