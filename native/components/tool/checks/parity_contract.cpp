@@ -249,13 +249,14 @@ void w9(const Context& context, Row& row) {
     auto session = open_session(context, "w9", row);
     if (!session) return;
     const std::string skill = first_text(read_resource(*session, "skill://gm/SKILL.md"));
-    const std::string workflows = first_text(read_resource(*session, "skill://gm/WORKFLOWS.md"));
+    const json::Value workflows_reply = read_resource(*session, "skill://gm/WORKFLOWS.md");
+    const std::string workflows = first_text(workflows_reply);
     const json::Value missing = read_resource(*session, "skill://nope/X.md");
     const double code = number_of(missing, "error.code", 0);
     const std::string message = text_at(missing, "error.message");
     row.line = "unknown skill code " + std::to_string(static_cast<long long>(code)) + " message " + message;
     row.expect(skill.rfind("---\nname:", 0) == 0, "skill://gm/SKILL.md does not start with frontmatter name: " + skill.substr(0, 40));
-    row.expect(!workflows.empty(), "skill://gm/WORKFLOWS.md is empty");
+    row.expect(!workflows.empty(), "skill://gm/WORKFLOWS.md is empty: " + clip(workflows_reply));
     row.expect(code == -32002 && message == "resource not found: skill://nope/X.md", "an unknown skill did not answer -32002 resource not found: " + clip(missing));
 }
 
