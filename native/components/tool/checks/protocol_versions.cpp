@@ -171,11 +171,12 @@ CheckResult check_protocol_versions(const std::string& binary) {
     cases.push_back({"client refuses a result without serverInfo.version", kLatest, "no-server-version"});
     std::vector<ClientOutcome> events(cases.size());
     {
-        std::vector<std::jthread> workers;
+        std::vector<std::thread> workers;
         for (std::size_t i = 0; i < asked.size(); ++i)
             workers.emplace_back([&, i] { served[i] = server_case(binary, scratch, asked[i], i); });
         for (std::size_t i = 0; i < cases.size(); ++i)
             workers.emplace_back([&, i] { events[i] = client_case(binary, scratch, cases[i], i); });
+        for (std::thread& worker : workers) worker.join();
     }
 
     for (const ServerOutcome& outcome : served) {
