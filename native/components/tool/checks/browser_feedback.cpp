@@ -14,7 +14,7 @@ namespace fs = std::filesystem;
 namespace {
 
 std::string execute(Session& session, const std::string& code) {
-    return session.body("return JSON.stringify(await gm.playwriter_execute({ code: " + json::dump(json::Value(code)) + " }));");
+    return session.body("return JSON.stringify(await gm.playwriter_execute({ code: " + json::dump(json::Value(code)) + ", timeout: 60000 }));");
 }
 
 }
