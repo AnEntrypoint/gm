@@ -104,11 +104,13 @@ int phase_b_command(const fs::path& root, const fs::path& build) {
         std::puts("phase-b: tracked changes are uncommitted or git failed; commit them with ship first");
         return 1;
     }
-    if (!succeeded(run_in(root, {"cmake", "--preset", "release"}))) {
+    const char* shard_env = std::getenv("GM_PHASE_B_SHARD");
+    const bool shard_run = shard_env != nullptr && *shard_env != '\0';
+    if (!shard_run && !succeeded(run_in(root, {"cmake", "--preset", "release"}))) {
         std::puts("phase-b: configure failed");
         return 1;
     }
-    if (!succeeded(run_in(root, {"cmake", "--build", build.string(), "-j", "2"}))) {
+    if (!shard_run && !succeeded(run_in(root, {"cmake", "--build", build.string(), "-j", "2"}))) {
         std::puts("phase-b: build failed");
         return 1;
     }
