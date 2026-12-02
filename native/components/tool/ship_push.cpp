@@ -119,6 +119,7 @@ std::vector<std::string> copy_cache_arguments(const fs::path& copy) {
     std::error_code ec;
     if (launcher == nullptr || *launcher == '\0' || !fs::exists(launcher, ec)) return {};
     setenv("CCACHE_BASEDIR", copy.string().c_str(), 1);
+    setenv("CCACHE_NOHASHDIR", "1", 1);
     return {"-DCMAKE_C_COMPILER_LAUNCHER=" + std::string(launcher), "-DCMAKE_CXX_COMPILER_LAUNCHER=" + std::string(launcher)};
 #endif
 }
