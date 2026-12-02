@@ -1413,6 +1413,11 @@ struct Server::State {
 
     Value task_value() { return s().task.empty() ? Value(nullptr) : Value(task_head()); }
 
+    Value task_set_from_body(const Value& args) {
+        Hold turn(*this, 0, false);
+        return task_set(args);
+    }
+
     Value task_set(const Value& args) {
         const Value* owner = args.find("owner");
         if (owner == nullptr || !owner->is_bool() || !owner->as_bool()) return refuse("task_set", args, "task_set needs owner:true");
@@ -3908,7 +3913,7 @@ public:
                 result = object().set("ok", false).set("error", Server::State::string_of(args, "job") +
                                                                      " is a background run, not a shell job; finish with stopBackground: true stops it");
             } else if (name == "task_set") {
-                result = state_.task_set(args);
+                result = state_.task_set_from_body(args);
             } else {
                 result = body_call(state_.verbs, name, args, owner, job_->step, action, [&] { return !state_.shell_jobs_open(); }, state_.options.workspace);
                 if (name == "job_start" && is_ok(result)) {
