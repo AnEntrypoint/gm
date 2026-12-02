@@ -17,7 +17,7 @@ namespace {
 
 constexpr long long kHourMs = 3600000;
 constexpr long long kControlIdleMs = 8000;
-const char* const kOpenPage = "return JSON.stringify(await gm.playwriter_execute({ code: \"state.page = await context.newPage(); await state.page.goto('data:text/html,<title>signin</title>'); return 'opened';\" }));";
+const char* const kOpenPage = "return JSON.stringify(await gm.playwriter_execute({ code: \"state.page = await context.newPage(); await state.page.goto('data:text/html,<title>signin</title>'); return 'opened';\", timeout: 60000 }));";
 
 std::string default_idle(const std::string& binary) {
     auto parsed = json::parse(read_text(fs::path(binary).parent_path() / "defaults" / "mcp.json"));
