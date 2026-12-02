@@ -371,7 +371,8 @@ void print_server_entry(const HostArgs& args, const fs::path& exe) {
     json::Value root = json::Object{};
     root.set("mcpServers", servers);
     std::cout << "gm writes no harness settings file. Add this entry to the mcpServers object of your MCP client's configuration:\n"
-              << json::dump(root) << "\n";
+              << json::dump(root) << "\n"
+              << "note: /config can be wiped by a sandbox restart, which removes this install, the playwriter launcher and the Chromium wrapper that PLAYWRITER_BROWSER_PATH names. After a restart, run tools/restore-config.sh from the gm checkout to restore all three.\n";
 }
 
 constexpr std::size_t kCompareBlock = 1 << 20;
