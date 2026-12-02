@@ -3304,7 +3304,10 @@ struct Server::State {
                 honored.push(item);
             }
         }
-        listens[id_key(&rpc_id)] = Listen{rpc_id, std::move(digests)};
+        {
+            std::lock_guard guard(mu);
+            listens[id_key(&rpc_id)] = Listen{rpc_id, std::move(digests)};
+        }
         notify(object()
                    .set("jsonrpc", "2.0")
                    .set("method", "notifications/subscriptions/acknowledged")
@@ -3355,6 +3358,7 @@ struct Server::State {
     }
 
     bool end_listen(const Value& request_id) {
+        std::lock_guard guard(mu);
         auto found = listens.find(id_key(&request_id));
         if (found == listens.end()) return false;
         Value reply = object()
@@ -3367,6 +3371,7 @@ struct Server::State {
     }
 
     void check_subscriptions() {
+        std::lock_guard guard(mu);
         for (auto& [key, listen] : listens) {
             for (auto& [uri, seen] : listen.digests) {
                 std::string now = digest_of(uri).value_or("");
@@ -3398,7 +3403,10 @@ struct Server::State {
     }
 
     Value initialize(const Value* params) {
-        if (const Value* info = params ? params->find("clientInfo") : nullptr; info != nullptr) client_info_ = *info;
+        if (const Value* info = params ? params->find("clientInfo") : nullptr; info != nullptr) {
+            std::lock_guard guard(mu);
+            client_info_ = *info;
+        }
         const Value* asked = params ? params->find("protocolVersion") : nullptr;
         std::string version = kAcceptedVersions.front();
         if (asked && asked->is_string() &&
@@ -3479,6 +3487,7 @@ struct Server::State {
             else if (request && end_listen(*request)) outcome = "ended the listen";
             else if (request && cancel_wait(*request, why)) outcome = "ended the next_context wait; no reply is sent";
             else if (request && call_running(*request)) outcome = "the call is still running; gm does not stop it";
+            std::lock_guard guard(mu);
             Value fields = object();
             if (request) fields.set("requestId", *request);
             fields.set("by", client_info_);
