@@ -7,6 +7,7 @@
 #include <fstream>
 #include <iterator>
 #include <sstream>
+#include <thread>
 
 #if defined(__APPLE__)
 #include <libproc.h>
@@ -294,7 +295,23 @@ struct Fd {
         if (fd >= 0) ::close(fd);
         fd = -1;
     }
+    int release() {
+        const int value = fd;
+        fd = -1;
+        return value;
+    }
 };
+
+void drain_until_eof(int fd) {
+    char buffer[65536];
+    while (true) {
+        const ssize_t n = ::read(fd, buffer, sizeof buffer);
+        if (n > 0) continue;
+        if (n < 0 && (errno == EINTR || errno == EAGAIN)) continue;
+        break;
+    }
+    ::close(fd);
+}
 
 bool make_pipe(Fd& read_end, Fd& write_end) {
     int fds[2];
@@ -421,9 +438,9 @@ static Outcome run_impl(const std::vector<std::string>& argv, const RunOptions& 
         }
     }
 
-    out_read.close();
-    err_read.close();
     in_write.close();
+    if (out_read.fd >= 0) std::thread(drain_until_eof, out_read.release()).detach();
+    if (err_read.fd >= 0) std::thread(drain_until_eof, err_read.release()).detach();
 
     if (outcome.timed_out && options.kill_signal > 0 && options.kill_signal != SIGKILL) {
         const auto grace = Clock::now() + std::chrono::seconds(2);
