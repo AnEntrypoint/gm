@@ -181,6 +181,7 @@ deoxidene::Result<Skill, std::string> read_skill(const std::filesystem::path& sk
 }
 
 Skill SkillCache::get(const std::string& name) {
+    std::lock_guard guard(mutex_);
     auto fresh = read_skill(dir_, name);
     if (fresh) {
         last_[name] = std::move(*fresh);

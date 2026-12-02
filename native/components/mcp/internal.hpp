@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -110,6 +111,7 @@ public:
 
 private:
     std::filesystem::path dir_;
+    std::mutex mutex_;
     std::map<std::string, Skill> last_;
 };
 
