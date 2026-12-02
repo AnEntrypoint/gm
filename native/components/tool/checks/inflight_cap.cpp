@@ -14,7 +14,7 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr int kCalls = 3;
-constexpr int kBodyMs = 1500;
+constexpr int kBodyMs = 5000;
 
 struct Window {
     std::int64_t start = 0;
