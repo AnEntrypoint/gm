@@ -64,11 +64,6 @@ json::Value run_body(Session& session, const std::string& body) {
     return call(session, "run_code", json::Object{{"body", body}});
 }
 
-void ready(Session& session) {
-    read_resource(session, "skill://gm/SKILL.md");
-    call(session, "next_context", json::Object{});
-}
-
 bool is_true(const json::Value& value, const std::string& dotted) {
     const json::Value* found = value_at(value, dotted);
     return found != nullptr && found->is_bool() && found->as_bool();
@@ -88,6 +83,12 @@ std::string first_text(const json::Value& reply) {
     const json::Value* contents = value_at(reply, "result.contents");
     if (contents == nullptr || !contents->is_array() || contents->as_array().empty()) return {};
     return text_at(contents->as_array().front(), "text");
+}
+
+void ready(Session& session, Row& row) {
+    const json::Value skill = read_resource(session, "skill://gm/SKILL.md");
+    row.expect(!first_text(skill).empty(), "resources/read of skill://gm/SKILL.md returned no skill text, so the gate was not cleared: " + clip(skill));
+    call(session, "next_context", json::Object{});
 }
 
 std::vector<std::string> keys_of(const json::Value& value) {
@@ -148,7 +149,7 @@ void w1(const Context& context, Row& row) {
 void w2(const Context& context, Row& row) {
     auto session = open_session(context, "w2", row);
     if (!session) return;
-    ready(*session);
+    ready(*session, row);
     const json::Value reply = run_body(*session, "return { a: 1 };");
     row.line = "run_code " + clip(reply);
     row.expect(is_true(reply, "ok"), "run_code did not succeed: " + clip(reply));
@@ -162,7 +163,7 @@ void w2(const Context& context, Row& row) {
 void w3(const Context& context, Row& row) {
     auto session = open_session(context, "w3", row);
     if (!session) return;
-    ready(*session);
+    ready(*session, row);
     const json::Value thrown = run_body(*session, "throw new Error(\"x\");");
     const json::Value syntax = run_body(*session, "return (;");
     const std::string error = text_at(thrown, "error");
@@ -226,7 +227,7 @@ void w6(const Context& context, Row& row) {
 void w7(const Context& context, Row& row) {
     auto session = open_session(context, "w7", row);
     if (!session) return;
-    ready(*session);
+    ready(*session, row);
     const json::Value finished = call(*session, "finish", json::Object{{"witness", "parity witness"}});
     const json::Value again = call(*session, "finish", json::Object{{"witness", "again"}});
     row.line = "finish " + clip(finished).substr(0, 120);
@@ -237,7 +238,7 @@ void w7(const Context& context, Row& row) {
 void w8(const Context& context, Row& row) {
     auto session = open_session(context, "w8", row);
     if (!session) return;
-    ready(*session);
+    ready(*session, row);
     const json::Value reply = session->rpc("tools/call", json::Object{{"name", "finish"}, {"arguments", json::Object{}}});
     const bool refused = value_at(reply, "error") != nullptr || is_false(reply, "result.structuredContent.ok") || is_true(reply, "result.isError");
     row.line = std::string("finish without witness refused ") + (refused ? "true" : "false");
@@ -302,7 +303,7 @@ void w12(const Context& context, Row& row) {
 void w14(const Context& context, Row& row) {
     auto session = open_session(context, "w14", row);
     if (!session) return;
-    ready(*session);
+    ready(*session, row);
     Sleeper sleeper("2");
     const auto began = std::chrono::steady_clock::now();
     const json::Value reply = run_body(*session, pid_wait_body(sleeper.pid(), 20000));
@@ -317,7 +318,7 @@ void w14(const Context& context, Row& row) {
 void w15(const Context& context, Row& row) {
     auto session = open_session(context, "w15", row);
     if (!session) return;
-    ready(*session);
+    ready(*session, row);
     const json::Value described = run_body(*session, "return gm.verbs().find((v) => v.name === \"job_status\").description;");
     const std::string description = text_at(described, "output");
     row.expect(description.find("with no ceiling") != std::string::npos, "the job_status description does not state 'with no ceiling': " + description.substr(0, 200));
@@ -339,7 +340,7 @@ void w15(const Context& context, Row& row) {
 void w16(const Context& context, Row& row) {
     auto session = open_session(context, "w16", row);
     if (!session) return;
-    ready(*session);
+    ready(*session, row);
     Sleeper sleeper("6");
     const std::string body = "let n = 0; for (;;) { n += 1; const r = await gm.job_status({ pid: " + std::to_string(sleeper.pid()) +
                              ", waitMs: 1000 }); if (r.state !== 'running') return { calls: n, state: r.state }; }";
@@ -403,7 +404,7 @@ void w17_w18(const Context& context, Row& row) {
 void w23(const Context& context, Row& row) {
     auto session = open_session(context, "w23", row);
     if (!session) return;
-    ready(*session);
+    ready(*session, row);
     const json::Value reply = run_body(*session,
         "await gm.run_shell({ command: 'yes a | head -c 18000 > big.txt' });\n"
         "const first = await gm.read_file({ path: 'big.txt' });\n"
@@ -424,7 +425,7 @@ void w23(const Context& context, Row& row) {
 void w24(const Context& context, Row& row) {
     auto session = open_session(context, "w24", row);
     if (!session) return;
-    ready(*session);
+    ready(*session, row);
     const json::Value reply = run_body(*session,
         "await gm.run_shell({ command: 'seq 1 3000 | sed \"s/^/match /\" > many.txt' });\n"
         "const g = await gm.run_shell({ command: 'grep match many.txt' });\n"
