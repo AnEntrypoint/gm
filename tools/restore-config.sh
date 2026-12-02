@@ -25,12 +25,14 @@ GMNEW_AUTO_UPDATE=0 "$host/gm" install --local "$build" --source "$root" > "${TM
 echo "restore-config: gm installed: $("$home/.gmnew/current/gm" --version 2>/dev/null | head -1)"
 mkdir -p "$home/.local/bin" "$chrome_home"
 cat > "$home/.local/bin/chrome" <<EOF
-#!/bin/sh
-# Chromium needs a writable home for its crash reporter. /config can be wiped by a sandbox restart; tools/restore-config.sh rewrites this file.
+#!/bin/bash
+# Chromium needs a writable home for its crash reporter. The playwriter scan finds a browser by argv[0], so the browser runs as chromium. /config can be wiped by a sandbox restart; tools/restore-config.sh rewrites this file.
 HOME=$chrome_home
 export HOME
 mkdir -p "\$HOME"
-exec /usr/lib/chromium/chromium.real "\$@"
+target=/usr/lib/chromium/chromium.real.orig
+[ -x "\$target" ] || target=/usr/lib/chromium/chromium.real
+exec -a chromium "\$target" \$(cat /data/cache/bin/browser-hwaccel-flags 2>/dev/null) "\$@"
 EOF
 chmod +x "$home/.local/bin/chrome"
 port=${RESTORE_CHROME_PORT:-9470}
