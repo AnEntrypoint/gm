@@ -8,6 +8,7 @@ add_dependencies(gm_host gmnew_stamp)
 add_executable(gm main.cpp serve.cpp)
 target_link_libraries(gm PRIVATE gm_host)
 target_compile_definitions(gm PRIVATE GMNEW_HOST_ABI_VERSION=1)
+set_source_files_properties(main.cpp serve.cpp PROPERTIES OBJECT_DEPENDS "${GMNEW_STAMP_HEADER}")
 
 add_custom_target(gm_skills ALL
     COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_CURRENT_BINARY_DIR}/skills ${CMAKE_CURRENT_BINARY_DIR}/leaves ${CMAKE_CURRENT_BINARY_DIR}/defaults
