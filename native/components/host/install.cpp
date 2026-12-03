@@ -356,6 +356,38 @@ std::optional<std::string> link_stable_binary(const fs::path& root) {
     return std::nullopt;
 }
 
+bool gm_command_is_this_install(const std::string& command, const fs::path& exe) {
+    std::error_code ec;
+    if (!fs::exists(command, ec)) return false;
+    const fs::path left = fs::canonical(command, ec);
+    if (ec) return false;
+    const fs::path right = fs::canonical(exe, ec);
+    if (ec) return false;
+    return left == right;
+}
+
+void report_stale_server_entry(const fs::path& exe) {
+    const char* home = std::getenv("HOME");
+    if (home == nullptr || *home == '\0') return;
+    const fs::path config = fs::path(home) / ".claude.json";
+    std::ifstream in(config);
+    if (!in) return;
+    std::ostringstream text;
+    text << in.rdbuf();
+    auto parsed = json::parse(text.str());
+    if (!parsed) return;
+    const json::Value* servers = (*parsed).find("mcpServers");
+    if (servers == nullptr || !servers->is_object()) return;
+    const json::Value* gm = servers->find("gm");
+    if (gm == nullptr || !gm->is_object()) return;
+    const json::Value* command = gm->find("command");
+    if (command == nullptr || !command->is_string()) return;
+    if (gm_command_is_this_install(command->as_string(), exe)) return;
+    std::cout << "note: " << config.string() << " has mcpServers.gm running " << command->as_string()
+              << ", which is missing or is not this install (" << exe.string() << "). A stale entry leaves every session's gm MCP with no server: set its command to "
+              << exe.string() << " and its args to [\"serve\"], or run tools/restore-config.sh.\n";
+}
+
 void print_server_entry(const HostArgs& args, const fs::path& exe) {
     json::Array argv;
     argv.push_back(json::Value(std::string("serve")));
@@ -373,6 +405,7 @@ void print_server_entry(const HostArgs& args, const fs::path& exe) {
     std::cout << "gm writes no harness settings file. Add this entry to the mcpServers object of your MCP client's configuration:\n"
               << json::dump(root) << "\n"
               << "note: /config can be wiped by a sandbox restart, which removes this install, the playwriter launcher and the Chromium wrapper that PLAYWRITER_BROWSER_PATH names. After a restart, run tools/restore-config.sh from the gm checkout to restore all three.\n";
+    report_stale_server_entry(exe);
 }
 
 constexpr std::size_t kCompareBlock = 1 << 20;

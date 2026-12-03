@@ -11,9 +11,10 @@ NINJA_DIR=${NINJA_DIR:-/config/tmp/ninja-venv/bin}
 [ -x "$NINJA_DIR/ninja" ] && PATH="$NINJA_DIR:$PATH"
 export PATH
 command -v ninja >/dev/null || { echo "ship: ninja is not on PATH; set NINJA_DIR to the directory that holds it"; exit 1; }
-CCACHE_BIN=${CCACHE_BIN:-$(command -v ccache)}
-[ -x "$CCACHE_BIN" ] || { echo "ship: the compiler cache binary is missing at $CCACHE_BIN; restore it or set CCACHE_BIN; nothing ran"; exit 1; }
-if [ -z "${CCACHE_DIR:-}" ]; then CCACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/gm-ship-ccache"; mkdir -p "$CCACHE_DIR"; fi
+CCACHE_BIN=${CCACHE_BIN:-$(command -v ccache 2>/dev/null || true)}
+[ -x "$CCACHE_BIN" ] || CCACHE_BIN=/workspace/tmp/gm/ccache-bin/ccache
+[ -x "$CCACHE_BIN" ] || { echo "ship: no ccache on PATH and none at /workspace/tmp/gm/ccache-bin/ccache; set CCACHE_BIN; nothing ran"; exit 1; }
+if [ -z "${CCACHE_DIR:-}" ]; then CCACHE_DIR=/workspace/tmp/gm/ccache; [ -d /workspace/tmp/gm ] || CCACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/gm-ship-ccache"; mkdir -p "$CCACHE_DIR"; fi
 export GM_SHIP_CCACHE="$CCACHE_BIN" CCACHE_DIR CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-6G}
 [ -d "$CCACHE_DIR" ] || { echo "ship: the compiler cache directory $CCACHE_DIR is missing; nothing ran"; exit 1; }
 [ -n "$1" ] && tail --pid="$1" -f /dev/null
