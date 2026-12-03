@@ -8,7 +8,7 @@
         "PLAYWRITER_BROWSER_PATH": "/usr/bin/chromium",
         "PLAYWRITER_IDLE_MS": "28800000",
         "PLAYWRITER_RESTORE_SESSION": "1",
-        "PLAYWRITER_CHROMIUM_ARGS": "[\"--enable-unsafe-webgpu\",\"--enable-features=Vulkan\",\"--use-vulkan=swiftshader\",\"--enable-unsafe-swiftshader\"]"
+        "PLAYWRITER_CHROMIUM_ARGS": "[\"--enable-unsafe-webgpu\",\"--enable-features=Vulkan\"]"
       },
       "ignore": [".playwriter/"],
       "deny": ["reset"],

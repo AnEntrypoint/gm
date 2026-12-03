@@ -19,7 +19,7 @@ inline constexpr PlaywriterHook kPlaywriterHooks[] = {
     {"launcher fixed-wait hint", "bin/playwriter-project", "WAIT_HINT_MS"},
     {"launcher start reason", "bin/playwriter-project", "START_REASON_CHARS"},
     {"launcher sanitized 503 text", "bin/playwriter-project", "res.end(startReason(error.message))"},
-    {"launcher blank-tab grace", "bin/playwriter-project", "BLANK_GRACE_MS"},
+    {"launcher blank-tab sweep", "bin/playwriter-project", "closeBlankTabs"},
     {"launcher keeps the first gate's browser when its port is taken", "bin/playwriter-project", "keepBrowser: true"},
     {"launcher reads the browser's websocket address with the probe's client", "bin/playwriter-project", "gave no websocket address"},
     {"launcher hands an idle gate over to a newer launcher build", "bin/playwriter-project", "/__pwp/handoff"},

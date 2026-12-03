@@ -74,7 +74,8 @@ cat > "$state/bin/chrome" <<EOF
 HOME=$chrome_home
 export HOME
 mkdir -p "\$HOME"
-target=/usr/lib/chromium/chromium.real.orig
+target=/usr/lib/chromium/chromium.elf
+[ -x "\$target" ] || target=/usr/lib/chromium/chromium.real.orig
 [ -x "\$target" ] || target=/usr/lib/chromium/chromium.real
 exec -a chromium "\$target" $(cat /data/cache/bin/browser-hwaccel-flags 2>/dev/null) "\$@"
 EOF
