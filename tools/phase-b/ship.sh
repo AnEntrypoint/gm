@@ -1,22 +1,26 @@
 #!/usr/bin/env bash
 cd "$(git rev-parse --show-toplevel)"
-GATE=${GATE_TICKET:-/workspace/hyperagent/scripts/gate-ticket.cjs}
+GATE=${GATE_TICKET:-$(for root in /workspace /config; do [ -f "$root/hyperagent/scripts/gate-ticket.cjs" ] && { echo "$root/hyperagent/scripts/gate-ticket.cjs"; break; }; done)}
 BUILD=${RED_BUILD:-build/rel-edge}
 TIMING="check-idle-cpu check-worker-growth"
 COPY="check-update-checkout check-update-checked check-handover-in-flight check-relay-reexec"
 ASAN="check-asan-retention"
-SCRATCH=${GM_SCRATCH:-/workspace/tmp/gm}
+SCRATCH=${GM_SCRATCH:-${TMPDIR:-/tmp}/gm-ship}
+mkdir -p "$SCRATCH"
 NINJA_DIR=${NINJA_DIR:-/config/tmp/ninja-venv/bin}
 [ -x "$NINJA_DIR/ninja" ] && PATH="$NINJA_DIR:$PATH"
 export PATH
 command -v ninja >/dev/null || { echo "ship: ninja is not on PATH; set NINJA_DIR to the directory that holds it"; exit 1; }
-CCACHE_BIN=${CCACHE_BIN:-/workspace/tmp/gm/ccache-bin/ccache}
+CCACHE_BIN=${CCACHE_BIN:-$(command -v ccache)}
 [ -x "$CCACHE_BIN" ] || { echo "ship: the compiler cache binary is missing at $CCACHE_BIN; restore it or set CCACHE_BIN; nothing ran"; exit 1; }
-export GM_SHIP_CCACHE="$CCACHE_BIN" CCACHE_DIR=${CCACHE_DIR:-/workspace/tmp/gm/ccache} CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-6G}
+if [ -z "${CCACHE_DIR:-}" ]; then CCACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/gm-ship-ccache"; mkdir -p "$CCACHE_DIR"; fi
+export GM_SHIP_CCACHE="$CCACHE_BIN" CCACHE_DIR CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-6G}
 [ -d "$CCACHE_DIR" ] || { echo "ship: the compiler cache directory $CCACHE_DIR is missing; nothing ran"; exit 1; }
 [ -n "$1" ] && tail --pid="$1" -f /dev/null
 TREE=$(git rev-parse --short HEAD)
-export TMPDIR=$SCRATCH GMNEW_EDGEJS_DIR=${GMNEW_EDGEJS_DIR:-$SCRATCH/edgejs}
+EDGEJS_TREE=$PWD/build/release/edgejs
+[ -d "$EDGEJS_TREE/src" ] || EDGEJS_TREE=
+export TMPDIR=$SCRATCH GMNEW_EDGEJS_DIR=${GMNEW_EDGEJS_DIR:-$EDGEJS_TREE}
 part() {
   label=$1; shift
   node "$GATE" run "$label" -- "$@" > "$SCRATCH/$label-$TREE.result" 2>&1
