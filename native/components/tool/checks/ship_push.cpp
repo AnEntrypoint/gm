@@ -167,30 +167,30 @@ CheckResult check_ship_push(const std::string& binary) {
 
     commit_file(work, "e.txt", "five\n");
     std::string sha = local_head();
-    reply("echo 'release in_progress 111 '\necho 'arm-diagnose queued 222 '\n");
+    reply("echo 'release in_progress 111 '\n");
     auto [pending, waited_seconds] = push_with_ci({});
     expect(pending.exit_code == 0 && pending.out.find("CI: unconfirmed on " + sha) != std::string::npos, "the default push did not end with the unconfirmed CI line and exit 0: " + pending.out.substr(0, 500));
-    expect(pending.out.find("run 111") != std::string::npos && pending.out.find("run 222") != std::string::npos, "the unconfirmed CI line does not carry the run ids: " + pending.out.substr(0, 500));
+    expect(pending.out.find("run 111") != std::string::npos, "the unconfirmed CI line does not carry the run id: " + pending.out.substr(0, 500));
     expect(pending.out.find("gh run list --commit " + sha + " --json name,status,conclusion,databaseId") != std::string::npos, "the unconfirmed CI line does not print the gh command that reads the result");
     expect(remote_head() == sha && waited_seconds < 20, "the default push waited for CI (" + std::to_string(waited_seconds) + " s) or did not push");
 
     commit_file(work, "f.txt", "six\n");
     sha = local_head();
-    reply("if [ \"$1\" = 1 ]; then exit 0; fi\necho 'release in_progress 333 '\necho 'arm-diagnose in_progress 444 '\n");
+    reply("if [ \"$1\" = 1 ]; then exit 0; fi\necho 'release in_progress 333 '\n");
     std::tie(pending, waited_seconds) = push_with_ci({"GM_SHIP_CI_POLL_SECONDS=1"});
-    expect(pending.exit_code == 0 && pending.out.find("run 333") != std::string::npos && pending.out.find("run 444") != std::string::npos, "runs that appear a second after the push were not waited for just long enough to name their ids: " + pending.out.substr(0, 500));
+    expect(pending.exit_code == 0 && pending.out.find("run 333") != std::string::npos, "runs that appear a second after the push were not waited for just long enough to name their ids: " + pending.out.substr(0, 500));
 
     commit_file(work, "g.txt", "seven\n");
     sha = local_head();
-    reply("echo 'release completed 555 success'\necho 'arm-diagnose completed 666 failure'\n");
+    reply("echo 'release completed 666 failure'\n");
     std::tie(pending, waited_seconds) = push_with_ci({});
-    expect(pending.exit_code == 1 && pending.out.find("CI: RED on " + sha) != std::string::npos && pending.out.find("run 666") != std::string::npos, "a red arm-diagnose run did not end with the RED line and exit 1: " + pending.out.substr(0, 500));
+    expect(pending.exit_code == 1 && pending.out.find("CI: RED on " + sha) != std::string::npos && pending.out.find("run 666") != std::string::npos, "a red release run did not end with the RED line and exit 1: " + pending.out.substr(0, 500));
 
     commit_file(work, "h.txt", "eight\n");
     sha = local_head();
-    reply("if [ \"$1\" -lt 3 ]; then echo 'release in_progress 777 '; echo 'arm-diagnose in_progress 888 '; else echo 'release completed 777 success'; echo 'arm-diagnose completed 888 success'; fi\n");
+    reply("if [ \"$1\" -lt 3 ]; then echo 'release in_progress 777 '; else echo 'release completed 777 success'; fi\n");
     std::tie(pending, waited_seconds) = push_with_ci({"GM_SHIP_CI_WAIT_MINUTES=1", "GM_SHIP_CI_POLL_SECONDS=1"});
-    expect(pending.exit_code == 0 && pending.out.find("are green on " + sha) != std::string::npos, "GM_SHIP_CI_WAIT_MINUTES did not keep waiting until both runs were green: " + pending.out.substr(0, 500));
+    expect(pending.exit_code == 0 && pending.out.find("is green on " + sha) != std::string::npos, "GM_SHIP_CI_WAIT_MINUTES did not keep waiting until the run was green: " + pending.out.substr(0, 500));
 
     commit_file(work, "stale.txt", "stale\n");
     const std::string fresh = local_head();

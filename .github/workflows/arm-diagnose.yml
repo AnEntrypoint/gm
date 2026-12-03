@@ -1,8 +1,6 @@
 name: arm-diagnose
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       checks:

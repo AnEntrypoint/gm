@@ -151,4 +151,4 @@ To remove the settings, edit the file that holds them (`~/.claude/settings.json`
 
 - Build with `cmake --preset release` and `cmake --build build/release`; `GMNEW_PRESET` names the preset to use in its place. The project has no unit tests; checks run on the built binary through `gm-tool check`.
 - The binary is build/PRESET/native/components/host/gm.
-- Two workflows run on pushes to main: `.github/workflows/release.yml` builds and packages six targets and publishes `latest`; `.github/workflows/arm-diagnose.yml` runs asan and gdb on arm64. There is no ci.yml.
+- One workflow runs on pushes to main: `.github/workflows/release.yml` builds and packages six targets and publishes `latest`; `.github/workflows/arm-diagnose.yml` runs asan and gdb on arm64 when dispatched by hand, not on push. There is no ci.yml.

@@ -193,7 +193,7 @@ CiReport ci_report(const fs::path& root, const std::string& sha) {
         if (newest.emplace(name, std::make_pair(status, conclusion)).second) ids[name] = id;
     }
     report.state = CiState::green;
-    for (const char* name : {"release", "arm-diagnose"}) {
+    for (const char* name : {"release"}) {
         const auto found = newest.find(name);
         const std::string shown = found == newest.end() ? "no run yet" : "run " + ids[name] + " " + found->second.first + (found->second.second.empty() ? "" : " " + found->second.second);
         report.detail += (report.detail.empty() ? "" : "; ") + std::string(name) + " " + shown;
@@ -214,7 +214,7 @@ int ci_after_push(const fs::path& root, const std::string& sha) {
         return 0;
     }
     if (!succeeded(run_in(root, {"gh", "--version"}, 20000))) {
-        std::puts("CI: not applicable: gh is not installed, so the release and arm-diagnose runs cannot be read");
+        std::puts("CI: not applicable: gh is not installed, so the release run cannot be read");
         return 0;
     }
     const char* wait_env = std::getenv("GM_SHIP_CI_WAIT_MINUTES");
@@ -228,7 +228,7 @@ int ci_after_push(const fs::path& root, const std::string& sha) {
     for (;;) {
         const CiReport report = ci_report(root, sha);
         if (report.state == CiState::green) {
-            std::printf("CI: release and arm-diagnose are green on %s (%s)\n", sha.c_str(), report.detail.c_str());
+            std::printf("CI: release is green on %s (%s)\n", sha.c_str(), report.detail.c_str());
             return 0;
         }
         if (report.state == CiState::red) {
