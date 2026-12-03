@@ -15,7 +15,7 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr int kQuietMs = 7000;
-const char* const kCreate = "return JSON.stringify(await gm.playwriter_execute({ code: \"state.real = await context.newPage(); await state.real.goto('data:text/html,<title>real</title>'); const cdp = await context.browser().newBrowserCDPSession(); await cdp.send('Target.createTarget', { url: 'about:blank' }); await cdp.detach(); const blanks = context.pages().filter((p) => p.url() === 'about:blank'); state.blank = blanks[blanks.length - 1]; return 'READY ' + state.blank.url();\" }));";
+const char* const kCreate = "return JSON.stringify(await gm.playwriter_execute({ code: \"state.real = await context.newPage(); await state.real.goto('data:text/html,<title>real</title>'); const cdp = await context.browser().newBrowserCDPSession(); const made = await cdp.send('Target.createTarget', { url: 'about:blank' }); await cdp.detach(); let blank = null; for (let i = 0; i < 50 && !blank; i++) { blank = context.pages().filter((p) => p.url() === 'about:blank').pop() ?? null; if (!blank) await new Promise((r) => setTimeout(r, 100)); } if (!blank) return 'NO BLANK ' + context.pages().map((p) => p.url()).join(','); state.blank = blank; return 'READY ' + state.blank.url();\" }));";
 const char* const kProbe = "return JSON.stringify(await gm.playwriter_execute({ code: \"return state.blank.isClosed() ? 'BLANK CLOSED' : 'BLANK KEPT';\" }));";
 
 }
@@ -37,7 +37,7 @@ CheckResult check_browser_blank_grace(const std::string& binary) {
         fs::remove_all(sandbox, ec);
         return result;
     }
-    if (!contains(read_text(launcher), "BLANK_GRACE_MS")) {
+    if (!contains(read_text(launcher), "closeBlankTabs")) {
         result.failures.push_back("the installed launcher " + installed_pw.string() + " lacks the blank-tab grace patch (defaults/playwriter/launcher-blank-grace.diff); gm install applies it");
         fs::remove_all(sandbox, ec);
         return result;
