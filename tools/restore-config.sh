@@ -91,7 +91,7 @@ while [ $i -lt 30 ]; do
   i=$((i + 1)); sleep 1
 done
 page=no
-if [ "$answered" = yes ] && curl -s -X PUT "http://127.0.0.1:$port/json/new?about:blank" | grep -q '"id"'; then page=yes; fi
+if [ "$answered" = yes ] && curl -s "http://127.0.0.1:$port/json/list" | grep -q '"type": *"page"'; then page=yes; fi
 kill $chrome_pid 2>/dev/null || true
 wait $chrome_pid 2>/dev/null || true
 echo "restore-config: chrome devtools=$answered page=$page at $home/.local/bin/chrome -> $state/bin/chrome"
