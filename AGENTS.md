@@ -51,7 +51,7 @@ gm is one long-horizon worker: an MCP server that runs a task as one append-only
 - A body's load-error frame (2026-11-10): QuickJS-NG inside edge.js prints `at <anonymous> (<body>:L:C)`; load_error matches the source name and a colon.
 - A gm relay stopped by a termination signal tears its worker down before it exits (check-serve-signal-reason, check-relay-hup-gate); a second signal or SIGKILL exits at once. A host connects to `gm serve` over stdio only.
 - Leftover scratch: gm-tool check roots its TMPDIR at g<pid> and ship builds Phase B in gm-ship-<sha8>-<pid>, about 2 GB. The next gm-tool check or ship removes marked scratch whose process is gone (check-scratch-sweep); a failed ship removes its copy and keeps the logs.
-- Hosted macOS (measured 2026-11-21 to 23): macos-latest is Apple silicon, so the x64-macos job runs the x86_64 build under Rosetta. Its Phase B took 970-1400 s against 690-830 s for arm64, and the whole job 1119-1657 s, which hit the 30-minute cap once. release.yml gives x64-macos 45 minutes.
+- Hosted macOS (measured 2026-11-21 to 23, before 7102a1a): macos-latest is Apple silicon, so the x64-macos job ran the x86_64 build under Rosetta. Its Phase B took 970-1400 s against 690-830 s for arm64, and the whole job 1119-1657 s, which hit the 30-minute cap once. Now x64-macos runs on macos-15-intel natively and release.yml gives it 75 minutes; arm64-macos is pinned to macos-15 (fa849fb).
 - check-embedded-runtime's timer bound: a libuv timer fires up to two loop ticks early and Date.now truncates one more, so the check allows three Date.now ticks. Load only delays a timer. 298 ms was seen once on arm64 under ASan (2026-11-23).
 - Do not cache the tokenized text of every file: one worker reached 1399 MB of heap on a 108 MB tree.
 
@@ -67,7 +67,7 @@ gm is one long-horizon worker: an MCP server that runs a task as one append-only
 
 ## Platform notes
 
-- Windows, macOS and arm64 builds are not verified on this host (Linux x86_64; no Windows, macOS, arm64 or clang toolchain, measured 2026-11-12). Hosted CI builds them (.github/workflows/release.yml); gh run list shows its runs.
+- Windows, macOS and arm64 builds are not verified on this host (this host is Linux aarch64; no Windows, macOS, arm64 or clang toolchain, measured 2026-11-12). Hosted CI builds them (.github/workflows/release.yml); gh run list shows its runs.
 - Turn-end release is an MCP event (2026-11-12, owner decision): a lazy server is released when a run ends unless its config sets releaseAtRunEnd false, which defaults/mcp.json does for playwriter because Chrome disposes a connection's contexts when the connection closes (check-turn-end-release).
 - TSan cannot run on this host (aarch64 Linux, randomize_va_space 2; checked 2026-12-02): setarch -R and unshare -Ur both fail with EPERM, so a `tsan` preset binary aborts at startup with "encountered an incompatible memory layout but was unable to disable ASLR". A race run needs a host that allows ASLR to be disabled. ASan runs here (env -u LD_PRELOAD), and it found the SkillCache race.
 - The playwriter execute tool returns a value only for one expression, or for an async arrow that returns. A top-level const or let yields "no output"; keep values in `state`.
