@@ -20,15 +20,19 @@ export GM_SHIP_CCACHE="$CCACHE_BIN" CCACHE_DIR CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-
 [ -n "$1" ] && tail --pid="$1" -f /dev/null
 TREE=$(git rev-parse --short HEAD)
 EDGEJS_TREE=$PWD/build/release/edgejs
-[ -d "$EDGEJS_TREE/src" ] || EDGEJS_TREE=${SHARED_EDGEJS_DIR:-/workspace/tmp/gm/edgejs}
-[ -d "$EDGEJS_TREE/src" ] || EDGEJS_TREE=
+[ -d "$EDGEJS_TREE/src" ] && [ -f "$EDGEJS_TREE/build/libedge_cli.a" ] || EDGEJS_TREE=${SHARED_EDGEJS_DIR:-/workspace/tmp/gm/edgejs}
+[ -d "$EDGEJS_TREE/src" ] && [ -f "$EDGEJS_TREE/build/libedge_cli.a" ] || EDGEJS_TREE=
 export TMPDIR=$SCRATCH GMNEW_EDGEJS_DIR=${GMNEW_EDGEJS_DIR:-$EDGEJS_TREE}
 part() {
   label=$1; shift
   node "$GATE" run "$label" -- "$@" > "$SCRATCH/$label-$TREE.result" 2>&1
   code=$?
   echo "SHIP_PART $label exit=$code"
-  [ "$code" = 0 ] || exit "$code"
+  if [ "$code" != 0 ]; then
+    echo "SHIP_PART $label output follows ($SCRATCH/$label-$TREE.result)"
+    cat "$SCRATCH/$label-$TREE.result" 2>/dev/null
+    exit "$code"
+  fi
 }
 if [ -n "$GM_SHIP_CCACHE" ]; then
   export CCACHE_BASEDIR="$PWD" CCACHE_NOHASHDIR=1
