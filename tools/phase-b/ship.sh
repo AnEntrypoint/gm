@@ -20,6 +20,7 @@ export GM_SHIP_CCACHE="$CCACHE_BIN" CCACHE_DIR CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-
 [ -n "$1" ] && tail --pid="$1" -f /dev/null
 TREE=$(git rev-parse --short HEAD)
 EDGEJS_TREE=$PWD/build/release/edgejs
+[ -d "$EDGEJS_TREE/src" ] || EDGEJS_TREE=${SHARED_EDGEJS_DIR:-/workspace/tmp/gm/edgejs}
 [ -d "$EDGEJS_TREE/src" ] || EDGEJS_TREE=
 export TMPDIR=$SCRATCH GMNEW_EDGEJS_DIR=${GMNEW_EDGEJS_DIR:-$EDGEJS_TREE}
 part() {
