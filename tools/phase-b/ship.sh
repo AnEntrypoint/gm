@@ -47,5 +47,19 @@ wait "$asan_pid" || { echo "SHIP_PART gm-ship-asan failed"; exit 1; }
 for shard in 1 2; do
   [ "$(head -n 1 "$BUILD/phase-b-shard-$shard-of-2.pass" 2>/dev/null)" = "$(git rev-parse HEAD)" ] || { echo "SHIP_PART shard $shard does not name HEAD"; exit 1; }
 done
-GM_SHIP_SHARD_DIR="$BUILD" GATE_TREE=$TREE GM_PHASE_B_ELSEWHERE="$TIMING" GM_PHASE_B_ONLY="$COPY" part gm-ship "$BUILD/native/components/tool/gm-tool" ship --push
+push_step() {
+  for n in 1 2 3 4 5; do
+    GM_SHIP_SHARD_DIR="$BUILD" GATE_TREE=$TREE GM_PHASE_B_ELSEWHERE="$TIMING" GM_PHASE_B_ONLY="$COPY" part gm-ship "$BUILD/native/components/tool/gm-tool" ship --push && return 0
+    grep -q "could not be fetched" "$SCRATCH/gm-ship-$TREE.result" 2>/dev/null || return 1
+    echo "ship: push step retry $n after a fetch failure; the parts stay passed"
+    sleep $((n * 30))
+  done
+  return 1
+}
+if [ "${SHIP_ONLY_PUSH:-0}" = 1 ]; then
+  push_step || exit 1
+  echo SHIP_PUSH_DONE 0
+  exit 0
+fi
+push_step
 echo SHIP_PARTS_DONE 0
