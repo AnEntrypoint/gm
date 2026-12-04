@@ -452,32 +452,34 @@ CheckResult check_browser_start_closing(const std::string&) {
 }
 
 const char* const kCloseOwnScript = R"JS(
-const http = require('http');
 const port = Number(process.argv[1]);
-const req = (method, path) => new Promise((resolve, reject) => {
-  const r = http.request({ host: '127.0.0.1', port, path, method, timeout: 3000 }, (q) => { let b = ''; q.on('data', (c) => { b += c; }); q.on('end', () => resolve(b)); });
-  r.on('error', reject);
-  r.on('timeout', () => { r.destroy(); reject(new Error('timeout')); });
-  r.end();
-});
-const pages = async () => JSON.parse(await req('GET', '/json/list')).filter((t) => t.type === 'page');
+const get = async (path, method = 'GET') => {
+  const r = await fetch('http://127.0.0.1:' + port + path, { method, signal: AbortSignal.timeout(3000) });
+  return r.json();
+};
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const closeCdp = (url, targetId) => new Promise((resolve, reject) => {
+  const ws = new WebSocket(url);
+  const timer = setTimeout(() => reject(new Error('no answer to Target.closeTarget')), 10000);
+  ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: 'Target.closeTarget', params: { targetId } }));
+  ws.onmessage = (event) => {
+    const msg = JSON.parse(event.data);
+    if (msg.id !== 1) return;
+    clearTimeout(timer);
+    ws.close();
+    if (msg.error) reject(new Error(JSON.stringify(msg.error))); else resolve();
+  };
+  ws.onerror = () => { clearTimeout(timer); reject(new Error('websocket failed')); };
+});
 (async () => {
-  await req('PUT', '/json/new?http://127.0.0.1:' + port + '/json/version');
-  let own = null;
-  for (let i = 0; i < 20 && !own; i++) {
-    own = (await pages()).find((t) => t.url.includes('/json/version')) ?? null;
-    if (!own) await sleep(200);
-  }
-  const closed = new Set();
-  for (const page of (await pages()).filter((t) => t.url === 'about:blank')) {
-    closed.add(page.id);
-    await req('GET', '/json/close/' + page.id);
-  }
-  for (let i = 0; i < 30 && !(await pages()).some((t) => t.url === 'about:blank' && !closed.has(t.id)); i++) await sleep(500);
-  if (own) await req('GET', '/json/close/' + own.id);
-  await sleep(3000);
-  console.log('closed own page ' + (own !== null));
+  const own = await get('/json/new?data:text/html,<title>own</title>', 'PUT');
+  await sleep(1500);
+  const version = await get('/json/version');
+  const pages = async () => (await get('/json/list')).filter((t) => t.type === 'page');
+  for (const page of (await pages()).filter((t) => t.url === 'about:blank')) await closeCdp(version.webSocketDebuggerUrl, page.id);
+  await sleep(500);
+  await closeCdp(version.webSocketDebuggerUrl, own.id);
+  console.log('closed own page true');
   process.exit(0);
 })().catch((e) => { console.log('error ' + e.message); process.exit(1); });
 )JS";
@@ -578,10 +580,17 @@ CheckResult check_browser_last_window(const std::string&) {
         return skipped;
     }
     CheckResult result = with_started_gate("last-window", {}, [](const StartedGate& gate, const Context& context, CheckResult& inner) {
-        const auto reply = proc::run({"node", "-e", kCloseOwnScript, debug_port_of(context)}, context.workspace, {}, 90000);
+        long long lease = 0;
+        const int lease_fd = lease_socket(gate.port, lease);
+        if (lease_fd < 0 || lease == 0) inner.failures.push_back("the client could not take a lease on the gate");
+        const auto reply = proc::run({"node", "-e", kCloseOwnScript, std::to_string(gate.port)}, context.workspace, {}, 90000);
         if (reply.out.find("closed own page true") == std::string::npos) inner.failures.push_back("the client's own page was not closed: " + support::tail_of(reply.out + reply.err, 200));
-        if (proc::start_time_of(gate.browser_pid) != gate.browser_started) inner.failures.push_back("closing a client's own page, the last one in the project browser, stopped the browser (pid " + std::to_string(gate.browser_pid) + "); gate log: " + support::tail_of(read_text(context.workspace / ".playwriter" / "gate.log"), 300));
+        if (proc::start_time_of(gate.browser_pid) != gate.browser_started) inner.failures.push_back("closing a client's own page, the last one in the project browser, stopped the browser while the client held its lease (pid " + std::to_string(gate.browser_pid) + "); gate log: " + support::tail_of(read_text(context.workspace / ".playwriter" / "gate.log"), 300));
         else if (cdp(context, "get").find("cookies ") == std::string::npos) inner.failures.push_back("the browser is up but no longer answers after a client closed its own page");
+        if (lease_fd >= 0) ::close(lease_fd);
+        const auto released = std::chrono::steady_clock::now();
+        while (proc::start_time_of(gate.gate_pid) != 0 && std::chrono::steady_clock::now() - released < std::chrono::seconds(75)) std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        if (proc::start_time_of(gate.gate_pid) != 0) inner.failures.push_back("the gate (pid " + std::to_string(gate.gate_pid) + ") was still running 75 s after the client released its lease; the start hold is IDLE_MS (60 s here) and the grace is 5 s");
     });
     if (result.failures.empty()) result.summary = "closing the client's own page leaves the project browser running: the browser keeps a window the client does not own, so the last page closing does not exit a headful Chromium";
     return result;
