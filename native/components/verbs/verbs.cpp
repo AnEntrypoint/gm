@@ -514,7 +514,7 @@ struct CoreVerbs::Impl {
         auto at = locate(args.find("path"));
         if (!at) return refusal("path must be a non-empty string");
         const json::Value* content = args.find("content");
-        if (content == nullptr || !content->is_string()) return failure("content must be a string");
+        if (content == nullptr || !content->is_string()) return failure("content must be a string; a gm.read_file result is an object, so write its output field: gm.write_file({ path, content: result.output })");
         if (auto refused = gm::marker::write_refusal(content->as_string(), "write_file")) return failure(*refused);
         std::error_code size_ec;
         std::uint64_t prior_bytes = 0;
