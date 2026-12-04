@@ -246,7 +246,7 @@ public:
         : root_(std::move(root)), build_(std::move(build)), gm_(std::move(gm)),
           tool_(build_ / "native" / "components" / "tool" / "gm-tool"), logs_(build_ / "phase-b-logs"),
           cache_path_(build_ / ("phase-b-cache" + shard_suffix() + ".txt")), durations_path_(build_ / ("phase-b-durations" + shard_suffix() + ".txt")),
-          marker_("phaseb-" + std::to_string(::getpid()) + "-" + std::to_string(Clock::now().time_since_epoch().count())) {}
+          marker_("phaseb-" + std::to_string(::getpid()) + "-" + std::to_string(Clock::now().time_since_epoch().count())), began_(Clock::now()) {}
 
     int run() {
         const auto started = Clock::now();
@@ -388,7 +388,10 @@ private:
 
     void say(const std::string& line) {
         std::lock_guard lock(print_mutex_);
-        std::printf("%s\n", line.c_str());
+        const double at_s = std::chrono::duration<double>(Clock::now() - began_).count();
+        const std::string prefix = "phase-b: ";
+        if (line.rfind(prefix, 0) == 0) std::printf("phase-b: t=%.1f s %s\n", at_s, line.c_str() + prefix.size());
+        else std::printf("%s\n", line.c_str());
         std::fflush(stdout);
     }
 
@@ -475,6 +478,7 @@ private:
     fs::path durations_path_;
     fs::path check_home_;
     std::string marker_;
+    Clock::time_point began_;
     std::atomic<std::uint64_t> serial_{0};
     int lanes_ = 1;
     unsigned cores_ = 1;
