@@ -66,6 +66,17 @@ std::set<std::string> names_in_environment(const char* variable) {
     return names;
 }
 
+std::map<std::string, long long> phase_b_plan() {
+    std::map<std::string, long long> plan;
+    const char* path = std::getenv("GM_PHASE_B_PLAN");
+    if (path == nullptr || *path == '\0') return plan;
+    std::ifstream in(path);
+    std::string name;
+    long long shard = 0;
+    while (in >> name >> shard) plan[name] = shard;
+    return plan;
+}
+
 struct CheckHome {
     CheckHome() {
         std::error_code ec;
@@ -278,12 +289,17 @@ public:
         int skipped = 0;
         const std::set<std::string> elsewhere = names_in_environment("GM_PHASE_B_ELSEWHERE");
         const auto shard = phase_b_shard();
+        const auto plan = phase_b_plan();
         const std::set<std::string> only = names_in_environment("GM_PHASE_B_ONLY");
         if (shard) say("phase-b: shard " + std::to_string(shard->first) + " of " + std::to_string(shard->second) + " of the checks in this part");
         std::size_t position = 0;
         for (const auto& check : checks()) {
             const std::size_t index = position++;
-            if (shard && index % static_cast<std::size_t>(shard->second) != static_cast<std::size_t>(shard->first - 1)) continue;
+            if (shard) {
+                const auto planned = plan.find(check.name);
+                const long long owner = planned != plan.end() ? planned->second : static_cast<long long>(index % static_cast<std::size_t>(shard->second)) + 1;
+                if (owner != shard->first) continue;
+            }
             if (elsewhere.count(check.name) != 0) {
                 say("phase-b: " + check.name + " runs in another gate part and is not counted here");
                 continue;

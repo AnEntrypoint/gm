@@ -70,7 +70,7 @@ CheckResult check_ship_push(const std::string& binary) {
     auto write_shards = [&](const std::string& commit) {
         const std::string tree = line(git(work, {"rev-parse", commit + "^{tree}"}));
         fs::create_directories(work / "build" / "release");
-        for (const char* index : {"1", "2", "3"}) put(work / "build" / "release" / (std::string("phase-b-shard-") + index + "-of-3.pass"), commit + "\n" + tree + "\n");
+        for (const char* index : {"1", "2", "3", "4"}) put(work / "build" / "release" / (std::string("phase-b-shard-") + index + "-of-4.pass"), commit + "\n" + tree + "\n");
     };
     auto push = [&](const std::string& phase_b) {
         write_shards(local_head());
