@@ -8,7 +8,9 @@
 #include <fstream>
 #include <system_error>
 
+#if !defined(_WIN32)
 #include <unistd.h>
+#endif
 
 namespace gm::tool {
 namespace {
@@ -28,6 +30,7 @@ std::string join(const std::vector<long long>& values) {
 
 }
 
+#if !defined(_WIN32)
 double worker_growth_host_load_per_core() {
     std::ifstream in("/proc/loadavg");
     double one_minute = -1;
@@ -35,6 +38,11 @@ double worker_growth_host_load_per_core() {
     const long cores = std::max(1L, sysconf(_SC_NPROCESSORS_ONLN));
     return one_minute < 0 ? -1 : one_minute / static_cast<double>(cores);
 }
+#else
+double worker_growth_host_load_per_core() {
+    return -1;
+}
+#endif
 
 CheckResult check_worker_growth(const std::string& binary) {
     CheckResult result;

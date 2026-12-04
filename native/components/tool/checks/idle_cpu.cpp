@@ -12,13 +12,16 @@
 #include <thread>
 #include <vector>
 
+#if !defined(_WIN32)
 #include <unistd.h>
+#endif
 
 namespace gm::tool {
 namespace {
 
 namespace fs = std::filesystem;
 
+#if !defined(_WIN32)
 double host_load_per_core() {
     std::ifstream in("/proc/loadavg");
     double one_minute = -1;
@@ -26,6 +29,11 @@ double host_load_per_core() {
     const long cores = std::max(1L, sysconf(_SC_NPROCESSORS_ONLN));
     return one_minute < 0 ? -1 : one_minute / static_cast<double>(cores);
 }
+#else
+double host_load_per_core() {
+    return -1;
+}
+#endif
 
 constexpr double kQuietLoadPerCore = 0.5;
 
