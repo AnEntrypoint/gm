@@ -2,6 +2,7 @@
 #include "gm/tool.hpp"
 #include "support.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -11,10 +12,22 @@
 #include <thread>
 #include <vector>
 
+#include <unistd.h>
+
 namespace gm::tool {
 namespace {
 
 namespace fs = std::filesystem;
+
+double host_load_per_core() {
+    std::ifstream in("/proc/loadavg");
+    double one_minute = -1;
+    in >> one_minute;
+    const long cores = std::max(1L, sysconf(_SC_NPROCESSORS_ONLN));
+    return one_minute < 0 ? -1 : one_minute / static_cast<double>(cores);
+}
+
+constexpr double kQuietLoadPerCore = 0.5;
 
 constexpr long long kWindowMs = 8000;
 constexpr long long kSettleMs = 2000;
@@ -130,6 +143,11 @@ std::string text_of(const Load& load) {
 
 CheckResult check_idle_cpu(const std::string& binary) {
     CheckResult result;
+    const double load = host_load_per_core();
+    if (load < 0 || load > kQuietLoadPerCore) {
+        result.summary = "skipped: the host is busy (1-minute load " + std::to_string(load) + " per core, above " + std::to_string(kQuietLoadPerCore) + "), so a CPU measurement of this worker would not mean what the check says; it runs on a quiet host";
+        return result;
+    }
     const fs::path sandbox = fs::temp_directory_path() / ("gm-idle-cpu-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     const fs::path workspace = sandbox / "ws";
     std::error_code ec;

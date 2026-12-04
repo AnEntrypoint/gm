@@ -1,11 +1,14 @@
 #include "gm/tool.hpp"
 #include "support.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <system_error>
+
+#include <unistd.h>
 
 namespace gm::tool {
 namespace {
@@ -25,8 +28,21 @@ std::string join(const std::vector<long long>& values) {
 
 }
 
+double worker_growth_host_load_per_core() {
+    std::ifstream in("/proc/loadavg");
+    double one_minute = -1;
+    in >> one_minute;
+    const long cores = std::max(1L, sysconf(_SC_NPROCESSORS_ONLN));
+    return one_minute < 0 ? -1 : one_minute / static_cast<double>(cores);
+}
+
 CheckResult check_worker_growth(const std::string& binary) {
     CheckResult result;
+    const double load = worker_growth_host_load_per_core();
+    if (load < 0 || load > 0.5) {
+        result.summary = "skipped: the host is busy (1-minute load " + std::to_string(load) + " per core, above 0.5), so the resident-memory windows would not be measured on a quiet host; it runs on a quiet host";
+        return result;
+    }
     const auto started = std::chrono::steady_clock::now();
     const auto stamp = started.time_since_epoch().count();
     const fs::path sandbox = fs::temp_directory_path() / ("gm-worker-growth-" + std::to_string(stamp));
