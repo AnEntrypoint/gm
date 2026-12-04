@@ -36,6 +36,16 @@ double host_load_per_core() {
 #endif
 
 constexpr double kQuietLoadPerCore = 0.5;
+constexpr int kQuietWaitSeconds = 300;
+
+double wait_for_quiet_host() {
+    double load = host_load_per_core();
+    for (int waited = 0; (load < 0 || load > kQuietLoadPerCore) && waited < kQuietWaitSeconds; waited += 5) {
+        std::this_thread::sleep_for(std::chrono::seconds(5));
+        load = host_load_per_core();
+    }
+    return load;
+}
 
 constexpr long long kWindowMs = 8000;
 constexpr long long kSettleMs = 2000;
@@ -151,9 +161,9 @@ std::string text_of(const Load& load) {
 
 CheckResult check_idle_cpu(const std::string& binary) {
     CheckResult result;
-    const double load = host_load_per_core();
+    const double load = wait_for_quiet_host();
     if (load < 0 || load > kQuietLoadPerCore) {
-        result.summary = "skipped: the host is busy (1-minute load " + std::to_string(load) + " per core, above " + std::to_string(kQuietLoadPerCore) + "), so a CPU measurement of this worker would not mean what the check says; it runs on a quiet host";
+        result.failures.push_back("not measured: the host stayed above " + std::to_string(kQuietLoadPerCore) + " load per core for " + std::to_string(kQuietWaitSeconds) + " s (1-minute load " + std::to_string(load) + "); a timing check that is not measured does not pass");
         return result;
     }
     const fs::path sandbox = fs::temp_directory_path() / ("gm-idle-cpu-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));

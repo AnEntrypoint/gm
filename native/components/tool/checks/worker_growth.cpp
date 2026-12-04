@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <system_error>
+#include <thread>
 
 #if !defined(_WIN32)
 #include <unistd.h>
@@ -20,6 +21,8 @@ namespace fs = std::filesystem;
 constexpr int kWarm = 100;
 constexpr int kCalls = 400;
 constexpr int kWindows = 3;
+constexpr int kQuietWaitSeconds = 300;
+
 constexpr long long kLimitKb = 2048;
 
 std::string join(const std::vector<long long>& values) {
@@ -44,11 +47,20 @@ double worker_growth_host_load_per_core() {
 }
 #endif
 
+double wait_for_quiet_host() {
+    double load = worker_growth_host_load_per_core();
+    for (int waited = 0; (load < 0 || load > 0.5) && waited < kQuietWaitSeconds; waited += 5) {
+        std::this_thread::sleep_for(std::chrono::seconds(5));
+        load = worker_growth_host_load_per_core();
+    }
+    return load;
+}
+
 CheckResult check_worker_growth(const std::string& binary) {
     CheckResult result;
-    const double load = worker_growth_host_load_per_core();
+    const double load = wait_for_quiet_host();
     if (load < 0 || load > 0.5) {
-        result.summary = "skipped: the host is busy (1-minute load " + std::to_string(load) + " per core, above 0.5), so the resident-memory windows would not be measured on a quiet host; it runs on a quiet host";
+        result.failures.push_back("not measured: the host stayed above 0.5 load per core for " + std::to_string(kQuietWaitSeconds) + " s (1-minute load " + std::to_string(load) + "); a timing check that is not measured does not pass");
         return result;
     }
     const auto started = std::chrono::steady_clock::now();
