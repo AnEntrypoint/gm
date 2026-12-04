@@ -263,12 +263,12 @@ std::optional<std::string> install_playwriter_files(const fs::path& root) {
     if (!present) {
         fs::remove_all(dir, ec);
         if (!local.empty()) {
-            if (auto error = playwriter_step("clone", {"git", "clone", "--quiet", local, dir.string()}, root, 900000, wall)) return error;
+            if (auto error = playwriter_step("clone", {"git", "clone", "--quiet", local, dir.string()}, root, 180000, wall)) return error;
         } else {
-            constexpr int kCloneAttempts = 3;
+            constexpr int kCloneAttempts = 2;
             for (int attempt = 1;; ++attempt) {
                 fs::remove_all(dir, ec);
-                const auto cloned = playwriter_step("clone", {"git", "clone", "--quiet", kPlaywriterRepo, dir.string()}, root, 900000, wall);
+                const auto cloned = playwriter_step("clone", {"git", "clone", "--quiet", kPlaywriterRepo, dir.string()}, root, 180000, wall);
                 if (!cloned) break;
                 if (attempt == kCloneAttempts) return cloned;
             }

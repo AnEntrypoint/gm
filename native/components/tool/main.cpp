@@ -1,13 +1,16 @@
 #include "gm/tool.hpp"
 
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <vector>
 
 #if defined(_WIN32)
@@ -89,6 +92,44 @@ std::filesystem::path checkout_root() {
     return std::filesystem::path(text);
 }
 
+constexpr int kDefaultCheckDeadlineSeconds = 240;
+
+int check_deadline_seconds() {
+    const char* given = std::getenv("GM_CHECK_DEADLINE_S");
+    const int seconds = given == nullptr ? 0 : std::atoi(given);
+    return seconds > 0 ? seconds : kDefaultCheckDeadlineSeconds;
+}
+
+template <typename Check>
+gm::tool::CheckResult run_within_deadline(const Check& check, const std::string& binary) {
+    const int seconds = check_deadline_seconds();
+    std::mutex mutex;
+    std::condition_variable finished_cv;
+    bool finished = false;
+    std::thread watchdog([&] {
+        std::unique_lock lock(mutex);
+        if (finished_cv.wait_for(lock, std::chrono::seconds(seconds), [&] { return finished; })) return;
+        std::printf("%s: failed: no result within %d s (GM_CHECK_DEADLINE_S); the check was ended and counts as failed\n", check.name.c_str(), seconds);
+        std::fflush(stdout);
+        std::_Exit(3);
+    });
+    gm::tool::CheckResult result;
+    std::exception_ptr error;
+    try {
+        result = check.run(binary);
+    } catch (...) {
+        error = std::current_exception();
+    }
+    {
+        std::lock_guard lock(mutex);
+        finished = true;
+    }
+    finished_cv.notify_all();
+    watchdog.join();
+    if (error) std::rethrow_exception(error);
+    return result;
+}
+
 int run_checks(const std::vector<std::string>& args) {
     if (args.size() < 2) return usage();
     const ScratchRoot scratch;
@@ -103,7 +144,7 @@ int run_checks(const std::vector<std::string>& args) {
         gm::tool::CheckResult result;
         const auto began = std::chrono::steady_clock::now();
         try {
-            result = check.run(binary);
+            result = run_within_deadline(check, binary);
         } catch (const std::exception& error) {
             std::printf("%s: error: %s\n", check.name.c_str(), error.what());
             std::fflush(stdout);
