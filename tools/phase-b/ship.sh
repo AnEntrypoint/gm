@@ -28,7 +28,7 @@ part() {
   began=$(date +%s)
   node "$GATE" run "$label" -- "$@" > "$SCRATCH/$label-$TREE.result" 2>&1
   code=$?
-  echo "SHIP_PART $label exit=$code seconds=$(( $(date +%s) - began ))"
+  echo "SHIP_PART $label exit=$code seconds=$(( $(date +%s) - began )) mem_available_mb=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)"
   if [ "$code" != 0 ]; then
     echo "SHIP_PART $label output follows ($SCRATCH/$label-$TREE.result)"
     cat "$SCRATCH/$label-$TREE.result" 2>/dev/null
@@ -46,7 +46,7 @@ GATE_TREE=$TREE-timing GATE_EXCLUSIVE=1 part gm-ship-timing bash -o pipefail -c 
 (GATE_TREE=$TREE-asan part gm-ship-asan sh -c "cmake --build build/asan --target gm gm-core -j2 && env -u LD_PRELOAD GMNEW_ASAN_PROBE=1 $BUILD/native/components/tool/gm-tool check build/asan/native/components/host/gm $ASAN") &
 asan_pid=$!
 for shard in 1 2; do
-  (GATE_TREE=$TREE-shard$shard GM_PHASE_B_SHARD=$shard/2 GM_PHASE_B_ELSEWHERE="$TIMING $COPY $ASAN" part gm-ship-$shard "$BUILD/native/components/tool/gm-tool" phase-b "$BUILD") &
+  (GM_CHECK_JOBS=${GM_CHECK_JOBS:-8} GATE_TREE=$TREE-shard$shard GM_PHASE_B_SHARD=$shard/2 GM_PHASE_B_ELSEWHERE="$TIMING $COPY $ASAN" part gm-ship-$shard "$BUILD/native/components/tool/gm-tool" phase-b "$BUILD") &
   eval "shard_pid_$shard=\$!"
 done
 wait "$shard_pid_1" || { echo "SHIP_PART gm-ship-1 failed"; wait "$shard_pid_2"; exit 1; }
