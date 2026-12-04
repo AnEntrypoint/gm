@@ -73,6 +73,27 @@ std::optional<std::string> stamp_state(const fs::path& script, const fs::path& t
 
 }
 
+std::optional<std::string> compiled_build_state(const std::string& binary) {
+    std::error_code ec;
+    fs::path dir = fs::absolute(binary, ec).parent_path();
+    for (int up = 0; up < 6 && !dir.empty(); ++up, dir = dir.parent_path()) {
+        const fs::path header = dir / "gmnew" / "gmnew_build_info.hpp";
+        if (!fs::exists(header, ec)) continue;
+        std::ifstream in(header);
+        for (std::string line; std::getline(in, line);) {
+            const auto at = line.find("kBuildState");
+            if (at == std::string::npos) continue;
+            std::size_t cursor = line.find('=', at) + 1;
+            while (cursor < line.size() && !std::isalpha(static_cast<unsigned char>(line[cursor]))) ++cursor;
+            std::string state;
+            while (cursor < line.size() && std::isalpha(static_cast<unsigned char>(line[cursor]))) state += line[cursor++];
+            return state.empty() ? std::nullopt : std::optional<std::string>(state);
+        }
+        return std::nullopt;
+    }
+    return std::nullopt;
+}
+
 CheckResult check_update_stream(const std::string& binary) {
     CheckResult result;
 #if defined(_WIN32)
@@ -133,6 +154,11 @@ CheckResult check_update_stream(const std::string& binary) {
         return result;
     }
 
+    const auto built_state = compiled_build_state(binary);
+    if (!built_state) {
+        result.failures.push_back("the build at " + binary + " has no gmnew/gmnew_build_info.hpp with kBuildState above it");
+        return result;
+    }
     const auto version_line = proc::run({binary, "--version"}, {}, {}, kStampLimitMs).out;
     std::istringstream words(version_line);
     std::vector<std::string> fields;
@@ -178,7 +204,7 @@ CheckResult check_update_stream(const std::string& binary) {
         {"automatic update, newer commit", std::string(40, 'e'), offered, *built + kCommitStep, true},
     };
     std::vector<std::string> outcomes;
-    if (checkout_state == std::string("unpushed")) {
+    if (*built_state == "unpushed") {
         const fs::path checkout_gm = scratch / "checkout" / "gm";
         fs::create_directories(checkout_gm.parent_path(), ec);
         fs::copy_file(binary, checkout_gm, fs::copy_options::overwrite_existing, ec);
@@ -225,9 +251,9 @@ CheckResult check_update_stream(const std::string& binary) {
         const std::string linked = fs::read_symlink(install / "current", ec).filename().string();
         const std::string reported = first_word(proc::run({(install / "current" / "gm").string(), "--version"}, {}, {}, kStampLimitMs).out);
 
-        if (leg.automatic && checkout_state != std::string("clean") && checkout_state != std::string("unpushed")) {
-            if (flag_of(*reply, "updated") || linked != stamp || status.rfind("auto update off:", 0) != 0) result.failures.push_back(std::string(leg.label) + ": a " + *checkout_state + " build replaced itself (status '" + status + "', link " + linked + ")");
-            outcomes.push_back("automatic update refused on a " + *checkout_state + " build ('" + status + "')");
+        if (leg.automatic && *built_state != "clean" && *built_state != "unpushed") {
+            if (flag_of(*reply, "updated") || linked != stamp || status.rfind("auto update off:", 0) != 0) result.failures.push_back(std::string(leg.label) + ": a " + *built_state + " build replaced itself (status '" + status + "', link " + linked + ")");
+            outcomes.push_back("automatic update refused on a " + *built_state + " build ('" + status + "')");
             continue;
         }
         if (leg.commit == head_full) {
