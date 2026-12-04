@@ -24,6 +24,16 @@ namespace {
 
 namespace fs = std::filesystem;
 
+std::optional<std::string> script_from_file(const std::string& text) {
+    if (text.empty() || text.size() > 4096 || text.find('\n') != std::string::npos) return std::nullopt;
+    std::error_code ec;
+    if (!fs::is_regular_file(fs::path(text), ec)) return std::nullopt;
+    std::ifstream in(text, std::ios::binary);
+    std::ostringstream body;
+    body << in.rdbuf();
+    return body.str();
+}
+
 constexpr const char* kExecute = "playwriter_execute";
 constexpr const char* kBrowsers = "playwriter_browsers";
 constexpr double kMinExecuteTimeoutMs = 1000;
@@ -332,7 +342,8 @@ static bool failed_before_body(const std::string& reply) {
 json::Value BrowserScope::user_execute(const json::Value& args) {
     const json::Value* code_arg = args.find("code");
     if (code_arg == nullptr || !code_arg->is_string()) return inner_.call(kExecute, args);
-    const std::string code = code_arg->as_string();
+    std::string code = code_arg->as_string();
+    if (const auto from_file = script_from_file(code)) code = *from_file;
     if (const json::Value* timeout_arg = args.find("timeout"); timeout_arg != nullptr && timeout_arg->is_number() && timeout_arg->as_number() < kMinExecuteTimeoutMs) {
         return failure("timeout is in milliseconds: " + std::to_string(static_cast<long long>(timeout_arg->as_number())) + " is below 1000; the default is 10000");
     }

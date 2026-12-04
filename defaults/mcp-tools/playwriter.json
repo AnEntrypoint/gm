@@ -25,7 +25,7 @@
         "properties": {
           "code": {
             "type": "string",
-            "description": "js playwright code, has {state, context} in scope. There is no `page` global: use `state.page = await context.newPage()` or pick an existing tab from `context.pages()`. Should be one line, using ; to execute multiple statements. you MUST call execute multiple times instead of writing complex scripts in a single tool call."
+            "description": "js playwright code, has {state, context} in scope. A value with no newline that names an existing file (an absolute path, or relative to the working directory of gm serve) is read and run as the script, so the script needs no quoting. There is no `page` global: use `state.page = await context.newPage()` or pick an existing tab from `context.pages()`. Should be one line, using ; to execute multiple statements. you MUST call execute multiple times instead of writing complex scripts in a single tool call."
           },
           "timeout": {
             "default": 10000,
