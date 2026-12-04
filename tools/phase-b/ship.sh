@@ -25,9 +25,10 @@ EDGEJS_TREE=$PWD/build/release/edgejs
 export TMPDIR=$SCRATCH GMNEW_EDGEJS_DIR=${GMNEW_EDGEJS_DIR:-$EDGEJS_TREE}
 part() {
   label=$1; shift
+  began=$(date +%s)
   node "$GATE" run "$label" -- "$@" > "$SCRATCH/$label-$TREE.result" 2>&1
   code=$?
-  echo "SHIP_PART $label exit=$code"
+  echo "SHIP_PART $label exit=$code seconds=$(( $(date +%s) - began ))"
   if [ "$code" != 0 ]; then
     echo "SHIP_PART $label output follows ($SCRATCH/$label-$TREE.result)"
     cat "$SCRATCH/$label-$TREE.result" 2>/dev/null
