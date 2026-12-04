@@ -45,15 +45,16 @@ PW_SOURCE=$(readlink -f "$HOME/.gmnew/pw" 2>/dev/null)
 GATE_TREE=$TREE-timing GATE_EXCLUSIVE=1 part gm-ship-timing bash -o pipefail -c "HOME=$SCRATCH/ship-timing-home GMNEW_PLAYWRITER_SOURCE=$PW_SOURCE $BUILD/native/components/host/gm install --local $BUILD --source . 2>&1 | tee $SCRATCH/ship-timing-install.log || exit 1; HOME=$SCRATCH/ship-timing-home GMNEW_AUTO_UPDATE=0 $BUILD/native/components/tool/gm-tool check $BUILD/native/components/host/gm $TIMING"
 (GATE_TREE=$TREE-asan part gm-ship-asan sh -c "cmake --build build/asan --target gm gm-core -j2 && env -u LD_PRELOAD GMNEW_ASAN_PROBE=1 $BUILD/native/components/tool/gm-tool check build/asan/native/components/host/gm $ASAN") &
 asan_pid=$!
-for shard in 1 2; do
-  (GM_CHECK_JOBS=${GM_CHECK_JOBS:-8} GATE_TREE=$TREE-shard$shard GM_PHASE_B_SHARD=$shard/2 GM_PHASE_B_ELSEWHERE="$TIMING $COPY $ASAN" part gm-ship-$shard "$BUILD/native/components/tool/gm-tool" phase-b "$BUILD") &
+for shard in 1 2 3; do
+  (GM_CHECK_JOBS=${GM_CHECK_JOBS:-8} GATE_TREE=$TREE-shard$shard GM_PHASE_B_SHARD=$shard/3 GM_PHASE_B_ELSEWHERE="$TIMING $COPY $ASAN" part gm-ship-$shard "$BUILD/native/components/tool/gm-tool" phase-b "$BUILD") &
   eval "shard_pid_$shard=\$!"
 done
-wait "$shard_pid_1" || { echo "SHIP_PART gm-ship-1 failed"; wait "$shard_pid_2"; exit 1; }
-wait "$shard_pid_2" || { echo "SHIP_PART gm-ship-2 failed"; exit 1; }
+wait "$shard_pid_1" || { echo "SHIP_PART gm-ship-1 failed"; wait "$shard_pid_2"; wait "$shard_pid_3"; exit 1; }
+wait "$shard_pid_2" || { echo "SHIP_PART gm-ship-2 failed"; wait "$shard_pid_3"; exit 1; }
+wait "$shard_pid_3" || { echo "SHIP_PART gm-ship-3 failed"; exit 1; }
 wait "$asan_pid" || { echo "SHIP_PART gm-ship-asan failed"; exit 1; }
-for shard in 1 2; do
-  [ "$(head -n 1 "$BUILD/phase-b-shard-$shard-of-2.pass" 2>/dev/null)" = "$(git rev-parse HEAD)" ] || { echo "SHIP_PART shard $shard does not name HEAD"; exit 1; }
+for shard in 1 2 3; do
+  [ "$(head -n 1 "$BUILD/phase-b-shard-$shard-of-3.pass" 2>/dev/null)" = "$(git rev-parse HEAD)" ] || { echo "SHIP_PART shard $shard does not name HEAD"; exit 1; }
 done
 push_step() {
   for n in 1 2 3 4 5; do
