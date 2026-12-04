@@ -83,7 +83,7 @@ chmod +x "$state/bin/chrome"
 ln -sfn "$state/bin/chrome" "$home/.local/bin/chrome"
 port=${RESTORE_CHROME_PORT:-9470}
 profile=$(mktemp -d "${TMPDIR:-/tmp}/restore-chrome.XXXXXX")
-"$home/.local/bin/chrome" --headless=new --no-sandbox --disable-gpu --remote-debugging-port=$port --user-data-dir="$profile" --no-first-run about:blank > "$profile/chrome.log" 2>&1 &
+"$home/.local/bin/chrome" --headless=new --no-sandbox --disable-gpu --remote-debugging-port=$port --user-data-dir="$profile" --no-first-run > "$profile/chrome.log" 2>&1 &
 chrome_pid=$!
 answered=no
 i=0
