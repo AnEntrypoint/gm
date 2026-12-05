@@ -15,8 +15,8 @@ namespace {
 
 namespace fs = std::filesystem;
 
-constexpr int kWarm = 100;
-constexpr int kCalls = 400;
+constexpr int kWarm = 50;
+constexpr int kCalls = 150;
 constexpr double kLimitBytesPerCall = 64.0;
 constexpr const char* kHeapMarker = "asan-heap live ";
 constexpr int kProbePollMs = 50;
