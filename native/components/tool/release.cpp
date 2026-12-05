@@ -41,13 +41,6 @@ bool ends_with(const std::string& text, const std::string& suffix) {
     return text.size() >= suffix.size() && text.compare(text.size() - suffix.size(), suffix.size(), suffix) == 0;
 }
 
-std::string read_file(const fs::path& file) {
-    std::ifstream in(file, std::ios::binary);
-    std::ostringstream text;
-    text << in.rdbuf();
-    return text.str();
-}
-
 bool write_file(const fs::path& file, const std::string& text) {
     std::ofstream out(file, std::ios::binary);
     out << text;
@@ -77,10 +70,6 @@ std::optional<std::int64_t> committed_of(const std::string& commit) {
     const std::string digits = trimmed(logged.out);
     if (digits.empty() || digits.find_first_not_of("0123456789") != std::string::npos) return std::nullopt;
     return std::stoll(digits);
-}
-
-std::string text_of(const json::Value* value) {
-    return value != nullptr && value->is_string() ? value->as_string() : std::string();
 }
 
 }
@@ -171,29 +160,8 @@ int release_manifest_command(const std::vector<std::string>& args) {
     const std::string version = option(values, "version");
     const std::string commit = option(values, "commit");
     const std::string repo = option(values, "repo");
-    const std::string previous_path = option(values, "previous");
-    const std::string present_path = option(values, "present");
     const std::string summary_path = option(values, "summary");
     const std::optional<std::int64_t> committed = committed_of(commit);
-
-    std::optional<json::Value> previous;
-    if (!previous_path.empty() && fs::exists(previous_path)) {
-        if (auto parsed = json::parse(read_file(previous_path))) {
-            previous = *parsed;
-        } else {
-            std::cerr << "gm-tool release-manifest: the previous manifest is not JSON: " << previous_path << "\n";
-            return 1;
-        }
-    }
-    std::set<std::string> present;
-    if (!present_path.empty() && fs::exists(present_path)) {
-        std::istringstream lines(read_file(present_path));
-        std::string line;
-        while (std::getline(lines, line)) {
-            const std::string name = trimmed(line);
-            if (!name.empty()) present.insert(name);
-        }
-    }
 
     const std::regex archive_name(R"(^gmnew-.+\.(tar\.gz|zip)$)");
     std::vector<std::string> archives;
@@ -203,19 +171,12 @@ int release_manifest_command(const std::vector<std::string>& args) {
         if (std::regex_match(file, archive_name)) archives.push_back(file);
     }
     std::sort(archives.begin(), archives.end());
-    if (archives.empty()) {
-        std::cerr << "gm-tool release-manifest: no target built in this push\n";
-        return 1;
-    }
 
     const std::regex target_pattern(R"((x64|arm64)-(linux|macos|windows))");
-    const std::vector<std::string> expected(gm::kTargets.begin(), gm::kTargets.end());
     json::Object assets;
+    std::set<std::string> built;
     std::vector<std::string> sums;
     std::vector<std::string> rows;
-    auto has_asset = [&](const std::string& target) {
-        return std::any_of(assets.begin(), assets.end(), [&](const json::Member& member) { return member.first == target; });
-    };
     for (const auto& file : archives) {
         std::smatch match;
         std::regex_search(file, match, target_pattern);
@@ -225,31 +186,19 @@ int release_manifest_command(const std::vector<std::string>& args) {
         json::Object entry{{"file", file}, {"sha256", sha}, {"size", static_cast<std::int64_t>(fs::file_size(path))}, {"version", version}};
         if (committed) entry.push_back({"committed", *committed});
         assets.push_back({target, json::Value(entry)});
+        built.insert(target);
         sums.push_back(sha + "  " + file);
-        rows.push_back("| " + target + " | built this push | " + file + " |");
+        rows.push_back("| " + target + " | built | " + file + " |");
     }
-    const json::Value* previous_assets = previous ? previous->find("assets") : nullptr;
-    for (const auto& target : expected) {
-        if (has_asset(target)) continue;
-        const json::Value* old = previous_assets != nullptr && previous_assets->is_object() ? previous_assets->find(target) : nullptr;
-        const std::string old_file = text_of(old != nullptr && old->is_object() ? old->find("file") : nullptr);
-        if (old != nullptr && old->is_object() && present.count(old_file) > 0) {
-            std::string old_version = text_of(old->find("version"));
-            if (old_version.empty() && previous) old_version = text_of(previous->find("version"));
-            json::Object kept;
-            for (const auto& member : old->as_object()) {
-                if (member.first == "version") continue;
-                kept.push_back(member);
-            }
-            kept.push_back({"version", old_version});
-            assets.push_back({target, json::Value(kept)});
-            sums.push_back(text_of(old->find("sha256")) + "  " + old_file);
-            rows.push_back("| " + target + " | failed this push; stays on " + old_version + " | " + old_file + " |");
-            std::cout << "::warning::" << target << " did not build in this push; its manifest entry keeps " << old_version << "\n";
-        } else {
-            rows.push_back("| " + target + " | failed this push; no earlier build on the release | none |");
-            std::cout << "::error::" << target << " did not build and has no earlier build on the release\n";
-        }
+    std::string missing;
+    for (const std::string_view target : gm::kTargets) {
+        if (built.count(std::string(target)) > 0) continue;
+        std::cout << "::error::no archive for " << target << " in this run\n";
+        missing += (missing.empty() ? "" : ", ") + std::string(target);
+    }
+    if (!missing.empty()) {
+        std::cerr << "gm-tool release-manifest: publish refuses a partial release; no archive in this run for " << missing << "\n";
+        return 1;
     }
 
     const json::Value manifest = json::Object{{"version", version}, {"commit", commit}, {"built", utc_now()}, {"repo", repo}, {"assets", json::Value(assets)}};

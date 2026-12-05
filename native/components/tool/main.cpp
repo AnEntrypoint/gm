@@ -30,7 +30,7 @@ int usage() {
                "       gm-tool red-report <phase-b log> [phase-b-logs dir]\n"
                "       gm-tool installed\n"
                "       gm-tool package --target <t> --build-dir <dir> --out <dir>\n"
-               "       gm-tool release-manifest --dir <dir> --version <v> --commit <sha> --repo <r> [--previous f] [--present f] [--summary f]\n"
+               "       gm-tool release-manifest --dir <dir> --version <v> --commit <sha> --repo <r> [--summary f]\n"
                "       gm-tool prune-release-assets [--keep n] < names\n"
                "       gm-tool continue-setup [--repo dir] [--extra rows dir] [--before resolved ids file] [--pass pass record file]\n",
                stderr);
