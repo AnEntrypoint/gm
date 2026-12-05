@@ -18,6 +18,15 @@ namespace fs = std::filesystem;
 constexpr int kWarm = 100;
 constexpr int kCalls = 400;
 constexpr double kLimitBytesPerCall = 64.0;
+constexpr const char* kHeapMarker = "asan-heap live ";
+constexpr int kProbePollMs = 50;
+constexpr int kProbeWaitMs = 10000;
+
+std::size_t occurrences(const std::string& text, const std::string& word) {
+    std::size_t count = 0;
+    for (std::size_t at = text.find(word); at != std::string::npos; at = text.find(word, at + word.size())) ++count;
+    return count;
+}
 
 #if defined(_WIN32)
 long long live_bytes(const Session&, long long) {
@@ -25,12 +34,16 @@ long long live_bytes(const Session&, long long) {
 }
 #else
 long long live_bytes(const Session& session, long long pid) {
+    const std::size_t before = occurrences(session.stderr_text(), kHeapMarker);
     ::kill(static_cast<pid_t>(pid), SIGUSR2);
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
-    const std::string text = session.stderr_text();
-    const std::size_t at = text.rfind("asan-heap live ");
-    if (at == std::string::npos) return -1;
-    return std::atoll(text.c_str() + at + std::strlen("asan-heap live "));
+    for (int waited = 0; waited < kProbeWaitMs; waited += kProbePollMs) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(kProbePollMs));
+        const std::string text = session.stderr_text();
+        if (occurrences(text, kHeapMarker) <= before) continue;
+        const std::size_t at = text.rfind(kHeapMarker);
+        return std::atoll(text.c_str() + at + std::strlen(kHeapMarker));
+    }
+    return -1;
 }
 #endif
 
