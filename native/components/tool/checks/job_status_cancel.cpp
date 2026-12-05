@@ -32,7 +32,7 @@ CheckResult check_job_status_cancel(const std::string& binary) {
             result.failures.push_back("gm serve did not start from " + binary);
         } else {
             start_session(session, kCheck);
-            const std::string start = tool_text(session, "run_code", json::Object{{"body", "return await gm.job_start({ job: 'jsc-job', command: 'sleep 3; echo done', timeoutMs: 60000 });"}});
+            const std::string start = tool_text(session, "run_code", json::Object{{"body", "return await gm.job_start({ job: 'jsc-job', command: 'sleep 10; echo done', timeoutMs: 60000 });"}});
             if (start.empty()) result.failures.push_back("job_start did not answer");
 
             const std::int64_t wait_id = session.send("tools/call", run_body("return await gm.job_status({ job: 'jsc-job', waitMs: 30000 });"));

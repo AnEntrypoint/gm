@@ -12,7 +12,7 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr const char* kBody =
-    "const started = await gm.run_shell({ command: 'setsid nohup sh -c \"sleep 1; echo late-stdout; echo survived > detached.flag\" & echo started', timeoutMs: 10000 });\n"
+    "const started = await gm.run_shell({ command: 'setsid nohup sh -c \"trap : PIPE; sleep 1; echo late-stdout; echo survived > detached.flag\" & echo started', timeoutMs: 10000 });\n"
     "return { started: started.output };\n";
 
 }

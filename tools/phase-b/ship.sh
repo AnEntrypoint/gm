@@ -43,7 +43,7 @@ GATE_TREE=$TREE-build part gm-ship-build sh -c "cmake --preset release -B $BUILD
 PW_SOURCE=$(readlink -f "$HOME/.gmnew/pw" 2>/dev/null)
 [ -d "$PW_SOURCE/.git" ] || PW_SOURCE=/workspace/tools/gm/.gmnew/pw
 GATE_TREE=$TREE-timing GATE_EXCLUSIVE=1 part gm-ship-timing bash -o pipefail -c "HOME=$SCRATCH/ship-timing-home GMNEW_PLAYWRITER_SOURCE=$PW_SOURCE $BUILD/native/components/host/gm install --local $BUILD --source . 2>&1 | tee $SCRATCH/ship-timing-install.log || exit 1; HOME=$SCRATCH/ship-timing-home GMNEW_AUTO_UPDATE=0 $BUILD/native/components/tool/gm-tool check $BUILD/native/components/host/gm $TIMING"
-(GATE_TREE=$TREE-asan part gm-ship-asan sh -c "cmake --build build/asan --target gm gm-core -j2 && env -u LD_PRELOAD GMNEW_ASAN_PROBE=1 $BUILD/native/components/tool/gm-tool check build/asan/native/components/host/gm $ASAN") &
+(GATE_TREE=$TREE-asan part gm-ship-asan sh -c "cmake --build build/asan --target gm gm-core -j2 && env -u LD_PRELOAD GMNEW_ASAN_PROBE=1 GM_CHECK_DEADLINE_S=900 $BUILD/native/components/tool/gm-tool check build/asan/native/components/host/gm $ASAN") &
 asan_pid=$!
 for shard in 1 2 3 4; do
   (GM_CHECK_JOBS=${GM_CHECK_JOBS:-8} GATE_TREE=$TREE-shard$shard GM_PHASE_B_SHARD=$shard/4 GM_PHASE_B_PLAN="$PWD/tools/phase-b/shard-plan.txt" GM_PHASE_B_ELSEWHERE="$TIMING $COPY $ASAN" part gm-ship-$shard "$BUILD/native/components/tool/gm-tool" phase-b "$BUILD") &

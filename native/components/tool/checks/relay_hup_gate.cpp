@@ -58,7 +58,12 @@ CheckResult check_relay_hup_gate(const std::string& binary) {
             initialize_session(session, "gm-tool");
             session.rpc("resources/read", json::Object{{"uri", "skill://gm/SKILL.md"}});
             session.rpc("tools/call", json::Object{{"name", "next_context"}, {"arguments", json::Object{}}});
-            const std::string first = session.body("return JSON.stringify(await gm.playwriter_execute({ code: 'return 1;' }));");
+            std::string first = session.body("return JSON.stringify(await gm.playwriter_execute({ code: 'return 1;' }));");
+            const std::regex background_job("\"job\":\"(body-[0-9]+)\"");
+            std::smatch job;
+            for (int waits = 0; waits < 4 && first.find("\"state\":\"running\"") != std::string::npos && std::regex_search(first, job, background_job); ++waits) {
+                first = session.body("return JSON.stringify(await gm.job_status({ job: '" + job[1].str() + "', waitMs: 90000 }));");
+            }
             const std::regex launched("gate pid ([0-9]+)");
             std::smatch found;
             if (std::regex_search(first, found, launched)) {

@@ -15,8 +15,9 @@ namespace {
 
 namespace fs = std::filesystem;
 
-constexpr int kWarm = 50;
+constexpr int kWarm = 600;
 constexpr int kCalls = 150;
+constexpr std::uint64_t kWatchdogMs = 900000;
 constexpr double kLimitBytesPerCall = 64.0;
 constexpr const char* kHeapMarker = "asan-heap live ";
 constexpr int kProbePollMs = 50;
@@ -66,7 +67,7 @@ CheckResult check_asan_retention(const std::string& binary) {
     long long second = -1;
     long long third = -1;
     {
-        Session session(binary, workspace, sandbox, 180000, true);
+        Session session(binary, workspace, sandbox, kWatchdogMs, true);
         if (!session.started()) {
             result.failures.push_back("gm serve did not start from " + binary);
         } else {

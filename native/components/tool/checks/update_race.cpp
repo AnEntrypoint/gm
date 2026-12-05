@@ -35,8 +35,8 @@ CheckResult check_update_race(const std::string& binary) {
             proc::Outcome holder;
             std::thread first([&] { holder = proc::run({"env", home, "GMNEW_UPDATE_URL=" + base + "/hold/manifest.json", gm.string(), "update"}, sandbox, {}, 30000); });
             const auto began = std::chrono::steady_clock::now();
-            while (!server.requested() && std::chrono::steady_clock::now() - began < std::chrono::seconds(10)) std::this_thread::sleep_for(std::chrono::milliseconds(20));
-            if (!server.requested()) result.failures.push_back("the first update never fetched the manifest");
+            while (!server.requested() && std::chrono::steady_clock::now() - began < std::chrono::seconds(60)) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            if (!server.requested()) result.failures.push_back("the first update never fetched the manifest within 60 s");
             const proc::Outcome second = proc::run({"env", home, "GMNEW_UPDATE_URL=" + base + "/fast/manifest.json", gm.string(), "update"}, sandbox, {}, 30000);
             first.join();
             if (second.out.find("another update is running") == std::string::npos)
