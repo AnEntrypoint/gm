@@ -49,7 +49,9 @@ std::vector<long long> process_tree(const std::vector<long long>& roots) {
 }
 
 void kill_processes(const std::vector<long long>& pids) {
-    for (const long long pid : pids) ::kill(static_cast<pid_t>(pid), SIGKILL);
+    for (const long long pid : pids) {
+        if (pid > 0) ::kill(static_cast<pid_t>(pid), SIGKILL);
+    }
 }
 
 std::vector<long long> processes_mentioning(const std::string& text) {

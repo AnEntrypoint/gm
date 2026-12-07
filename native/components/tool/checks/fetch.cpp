@@ -138,8 +138,15 @@ CheckResult check_fetch_transport(const std::string& binary) {
     std::string text;
     std::string port;
     std::shared_ptr<proc::Child> server;
-    const auto made = proc::run({"openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", key.string(), "-out", cert.string(), "-days", "1", "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1"}, sandbox, {}, 60000);
-    if (!made.started || made.exit_code != 0) result.failures.push_back("openssl could not make the test certificate: " + made.err.substr(0, 300));
+    const auto ca_key = sandbox / "ca.key";
+    const auto ca_cert = sandbox / "ca.pem";
+    const auto csr = sandbox / "leaf.csr";
+    const auto ext = sandbox / "ext.cnf";
+    std::ofstream(ext) << "subjectAltName=IP:127.0.0.1\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature\nextendedKeyUsage=serverAuth\n";
+    const auto ca_made = proc::run({"openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", ca_key.string(), "-out", ca_cert.string(), "-days", "1", "-subj", "/CN=gm-fetch-test-ca", "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign,cRLSign"}, sandbox, {}, 60000);
+    const auto leaf_csr = proc::run({"openssl", "req", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", key.string(), "-out", csr.string(), "-subj", "/CN=127.0.0.1"}, sandbox, {}, 60000);
+    const auto leaf_made = proc::run({"openssl", "x509", "-req", "-in", csr.string(), "-CA", ca_cert.string(), "-CAkey", ca_key.string(), "-CAcreateserial", "-days", "1", "-extfile", ext.string(), "-out", cert.string()}, sandbox, {}, 60000);
+    if (!ca_made.started || ca_made.exit_code != 0 || !leaf_csr.started || leaf_csr.exit_code != 0 || !leaf_made.started || leaf_made.exit_code != 0) result.failures.push_back("openssl could not make the test certificate: " + ca_made.err.substr(0, 150) + leaf_csr.err.substr(0, 150) + leaf_made.err.substr(0, 150));
     if (result.failures.empty()) {
         if (auto spawned = proc::Child::spawn({"node", script.string(), key.string(), cert.string(), port_file.string()}, proc::SpawnOptions(sandbox))) server = *spawned;
     }
@@ -151,7 +158,7 @@ CheckResult check_fetch_transport(const std::string& binary) {
     }
     if (result.failures.empty() && port.empty()) result.failures.push_back("the local https server did not write its port: node with its https module is needed on PATH");
     if (!port.empty()) {
-        Session session(binary, workspace, sandbox, 240000, true, {}, std::vector<std::pair<std::string, std::string>>{{"CURL_CA_BUNDLE", cert.string()}});
+        Session session(binary, workspace, sandbox, 240000, true, {}, std::vector<std::pair<std::string, std::string>>{{"CURL_CA_BUNDLE", ca_cert.string()}});
         if (!session.started()) result.failures.push_back("gm serve did not start from " + binary);
         if (session.started()) {
             initialize_session(session, "gm-tool");
