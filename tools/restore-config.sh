@@ -50,7 +50,7 @@ if not isinstance(gm, dict):
     print("restore-config: " + path + " has no mcpServers.gm; add one with command " + want + " and args [\"serve\"]")
     sys.exit(0)
 cmd = gm.get("command", "")
-if isinstance(cmd, str) and os.path.exists(cmd) and os.path.realpath(cmd) == os.path.realpath(want):
+if isinstance(cmd, str) and os.path.exists(cmd) and os.path.realpath(cmd) == os.path.realpath(want) and gm.get("args") == ["serve"]:
     print("restore-config: mcpServers.gm already runs " + want)
     sys.exit(0)
 print("restore-config: mcpServers.gm ran " + repr(cmd) + "; repointing it at " + want + " serve")
