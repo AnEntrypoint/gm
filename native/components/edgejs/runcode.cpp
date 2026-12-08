@@ -25,6 +25,20 @@ namespace {
 using engine::Session;
 namespace fs = std::filesystem;
 
+std::string as_returning_body(std::string_view body) {
+    std::size_t start = 0;
+    while (start < body.size() && std::isspace(static_cast<unsigned char>(body[start])) != 0) ++start;
+    std::size_t end = body.size();
+    while (end > start && (std::isspace(static_cast<unsigned char>(body[end - 1])) != 0 || body[end - 1] == ';')) --end;
+    const std::string text(body.substr(start, end - start));
+    if (text.empty() || text.find_first_of(";\n\r") != std::string::npos || text.find("return") != std::string::npos) return std::string(body);
+    static const char* const kStatements[] = {"const ", "let ", "var ", "if", "for", "while", "do", "switch", "try", "throw", "function", "class", "import", "export", "break", "continue", "{"};
+    for (const char* statement : kStatements) {
+        if (text.rfind(statement, 0) == 0) return std::string(body);
+    }
+    return "return (" + text + ");";
+}
+
 std::size_t count_newlines(std::string_view text) {
     return static_cast<std::size_t>(std::count(text.begin(), text.end(), '\n'));
 }
@@ -268,7 +282,7 @@ deoxidene::Result<json::Value, std::string> run_body(VerbTable& verbs, std::stri
         source_name = module->path().generic_string();
         config.set("module", source_name);
     } else {
-        config.set("body", std::string(body));
+        config.set("body", as_returning_body(body));
     }
 
     auto run = engine::execute(session, std::move(config), [&](std::string_view name, std::string_view args, bool& failed) -> std::string {
