@@ -37,7 +37,7 @@ CheckResult check_browser_blank_reuse(const std::string& binary) {
     const fs::path installed_pw = fs::path(home == nullptr ? "" : home) / ".gmnew" / "pw";
     std::error_code ec;
     fs::create_directories(sandbox / ".gmnew", ec);
-    fs::create_directory_symlink(installed_pw, sandbox / ".gmnew" / "pw", ec);
+    stage_playwriter(installed_pw, sandbox / ".gmnew" / "pw", ec);
     const fs::path launcher = sandbox / ".gmnew" / "pw" / "bin" / "playwriter-project";
     if (ec || !fs::exists(launcher)) {
         result.failures.push_back("no installed playwriter launcher to reuse at " + installed_pw.string());

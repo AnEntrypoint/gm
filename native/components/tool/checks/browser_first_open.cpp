@@ -213,7 +213,7 @@ CheckResult check_browser_first_open(const std::string& binary) {
         failures.push_back("no installed playwriter package at " + installed_pw.string() + "; this check reuses it and never installs one");
     } else {
         fs::create_directories(sandbox / ".gmnew");
-        fs::create_directory_symlink(installed_pw, sandbox / ".gmnew" / "pw", linked);
+        stage_playwriter(installed_pw, sandbox / ".gmnew" / "pw", linked);
         if (linked) failures.push_back("cannot link " + installed_pw.string() + " into the sandbox: " + linked.message());
     }
     if (!fs::exists(launcher)) failures.push_back("the playwriter launcher is missing under the sandbox HOME: " + launcher.string());

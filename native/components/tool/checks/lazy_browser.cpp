@@ -61,7 +61,7 @@ CheckResult check_lazy_browser(const std::string& binary) {
     } else {
         fs::create_directories(sandbox / ".gmnew", linked);
         std::error_code link_ec;
-        fs::create_directory_symlink(installed_pw, sandbox / ".gmnew" / "pw", link_ec);
+        stage_playwriter(installed_pw, sandbox / ".gmnew" / "pw", link_ec);
         if (link_ec) result.failures.push_back("cannot link " + installed_pw.string() + " into the sandbox: " + link_ec.message());
     }
     const fs::path pin_marker = sandbox / ".gmnew" / "pw" / "gm-pin";

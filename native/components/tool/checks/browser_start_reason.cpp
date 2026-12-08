@@ -57,7 +57,7 @@ CheckResult check_browser_start_reason(const std::string& binary) {
     const fs::path installed_pw = fs::path(home == nullptr ? "" : home) / ".gmnew" / "pw";
     std::error_code ec;
     fs::create_directories(sandbox / ".gmnew", ec);
-    fs::create_directory_symlink(installed_pw, sandbox / ".gmnew" / "pw", ec);
+    stage_playwriter(installed_pw, sandbox / ".gmnew" / "pw", ec);
     if (ec || !fs::exists(sandbox / ".gmnew" / "pw" / "bin" / "playwriter-project")) {
         result.failures.push_back("no installed playwriter launcher to reuse at " + installed_pw.string());
         fs::remove_all(sandbox, ec);

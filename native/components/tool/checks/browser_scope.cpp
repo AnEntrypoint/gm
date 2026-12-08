@@ -320,7 +320,7 @@ json::Value link_playwriter(const fs::path& home) {
     if (real_home == nullptr || !fs::is_directory(installed, ec)) return json::Object{{"ok", false}, {"error", "no installed playwriter package at " + installed.string() + "; this check reuses it and never installs one"}};
     fs::create_directories(home / ".gmnew", ec);
     std::error_code link_ec;
-    fs::create_directory_symlink(installed, home / ".gmnew" / "pw", link_ec);
+    stage_playwriter(installed, home / ".gmnew" / "pw", link_ec);
     return json::Object{{"ok", !link_ec}, {"error", link_ec.message()}};
 }
 

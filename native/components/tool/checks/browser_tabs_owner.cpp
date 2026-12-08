@@ -117,7 +117,7 @@ CheckResult check_browser_tabs_owner(const std::string& binary) {
         return result;
     }
     fs::create_directories(sandbox / ".gmnew");
-    fs::create_directory_symlink(installed, sandbox / ".gmnew" / "pw", ec);
+    stage_playwriter(installed, sandbox / ".gmnew" / "pw", ec);
     long long gate = 0;
     long long collider_gate = 0;
     {

@@ -88,7 +88,7 @@ CheckResult check_lazy_cache(const std::string& binary) {
         return result;
     }
     std::error_code link_ec;
-    fs::create_directory_symlink(installed_pw, home / ".gmnew" / "pw", link_ec);
+    stage_playwriter(installed_pw, home / ".gmnew" / "pw", link_ec);
     if (link_ec) result.failures.push_back("cannot link " + installed_pw.string() + " into the sandbox: " + link_ec.message());
 
     std::vector<long long> first_gates;

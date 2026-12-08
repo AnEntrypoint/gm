@@ -90,6 +90,16 @@ inline std::string replace_all(std::string text, const std::string& from, const 
     return out;
 }
 
+inline void stage_playwriter(const fs::path& installed, const fs::path& dest, std::error_code& ec) {
+    ec.clear();
+    fs::create_directories(dest.parent_path(), ec);
+    if (ec) return;
+    std::error_code canon_ec;
+    const fs::path source = fs::canonical(installed, canon_ec);
+    const auto copied = proc::run({"cp", "-a", (canon_ec ? installed : source).string(), dest.string()}, dest.parent_path(), {}, 600000);
+    if (!copied.started || copied.exit_code != 0) ec = std::make_error_code(std::errc::io_error);
+}
+
 inline void point(const fs::path& install, const std::string& version) {
     const fs::path link = install / ("current." + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     std::error_code ec;

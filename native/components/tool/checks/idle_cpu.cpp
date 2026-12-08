@@ -139,7 +139,7 @@ void link_playwriter(const fs::path& home, std::string& failure) {
         return;
     }
     fs::create_directories(home / ".gmnew", ec);
-    fs::create_directory_symlink(installed, home / ".gmnew" / "pw", ec);
+    stage_playwriter(installed, home / ".gmnew" / "pw", ec);
     if (ec) failure = "cannot link " + installed.string() + " into the sandbox: " + ec.message();
 }
 

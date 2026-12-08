@@ -43,7 +43,7 @@ CheckResult check_relay_hup_gate(const std::string& binary) {
         return result;
     }
     fs::create_directories(sandbox / ".gmnew");
-    fs::create_directory_symlink(installed_pw, sandbox / ".gmnew" / "pw", linked);
+    stage_playwriter(installed_pw, sandbox / ".gmnew" / "pw", linked);
     if (linked) {
         result.failures.push_back("cannot link " + installed_pw.string() + " into the sandbox: " + linked.message());
         fs::remove_all(sandbox, linked);
