@@ -48,18 +48,11 @@ GATE_TREE=$TREE-build part gm-ship-build sh -c "cmake --preset release -B $BUILD
 PW_SOURCE=$(readlink -f "$HOME/.gmnew/pw" 2>/dev/null)
 [ -d "$PW_SOURCE/.git" ] || PW_SOURCE=/workspace/tools/gm/.gmnew/pw
 GATE_TREE=$TREE-timing GATE_EXCLUSIVE=1 part gm-ship-timing bash -o pipefail -c "HOME=$SCRATCH/ship-timing-home GMNEW_PLAYWRITER_SOURCE=$PW_SOURCE $BUILD/native/components/host/gm install --local $BUILD --source . 2>&1 | tee $SCRATCH/ship-timing-install.log || exit 1; HOME=$SCRATCH/ship-timing-home GMNEW_AUTO_UPDATE=0 $BUILD/native/components/tool/gm-tool check $BUILD/native/components/host/gm $TIMING"
-(GATE_TREE=$TREE-asan part gm-ship-asan sh -c "cmake --build build/asan --target gm gm-core -j2 && env -u LD_PRELOAD GMNEW_ASAN_PROBE=1 GM_CHECK_DEADLINE_S=900 $BUILD/native/components/tool/gm-tool check build/asan/native/components/host/gm $ASAN") &
-asan_pid=$!
-for shard in 1 2 3 4; do
-  (GM_CHECK_JOBS=${GM_CHECK_JOBS:-$(nproc)} GATE_TREE=$TREE-shard$shard GM_PHASE_B_SHARD=$shard/4 GM_PHASE_B_PLAN="$PWD/tools/phase-b/shard-plan.txt" GM_PHASE_B_ELSEWHERE="$TIMING $COPY $ASAN" part gm-ship-$shard "$BUILD/native/components/tool/gm-tool" phase-b "$BUILD") &
-  eval "shard_pid_$shard=\$!"
-done
 parts_failed=0
-wait "$shard_pid_1" || { echo "SHIP_PART gm-ship-1 failed"; parts_failed=1; }
-wait "$shard_pid_2" || { echo "SHIP_PART gm-ship-2 failed"; parts_failed=1; }
-wait "$shard_pid_3" || { echo "SHIP_PART gm-ship-3 failed"; parts_failed=1; }
-wait "$shard_pid_4" || { echo "SHIP_PART gm-ship-4 failed"; parts_failed=1; }
-wait "$asan_pid" || { echo "SHIP_PART gm-ship-asan failed"; parts_failed=1; }
+(GATE_TREE=$TREE-asan part gm-ship-asan sh -c "cmake --build build/asan --target gm gm-core -j2 && env -u LD_PRELOAD GMNEW_ASAN_PROBE=1 GM_CHECK_DEADLINE_S=900 $BUILD/native/components/tool/gm-tool check build/asan/native/components/host/gm $ASAN") || { echo "SHIP_PART gm-ship-asan failed"; parts_failed=1; }
+for shard in 1 2 3 4; do
+  (GM_CHECK_JOBS=${GM_CHECK_JOBS:-$(nproc)} GATE_TREE=$TREE-shard$shard GM_PHASE_B_SHARD=$shard/4 GM_PHASE_B_PLAN="$PWD/tools/phase-b/shard-plan.txt" GM_PHASE_B_ELSEWHERE="$TIMING $COPY $ASAN" part gm-ship-$shard "$BUILD/native/components/tool/gm-tool" phase-b "$BUILD") || { echo "SHIP_PART gm-ship-$shard failed"; parts_failed=1; }
+done
 [ "$parts_failed" = 0 ] || exit 1
 for shard in 1 2 3 4; do
   [ "$(head -n 1 "$BUILD/phase-b-shard-$shard-of-4.pass" 2>/dev/null)" = "$(git rev-parse HEAD)" ] || { echo "SHIP_PART shard $shard does not name HEAD"; exit 1; }
