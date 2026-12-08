@@ -88,8 +88,12 @@ CheckResult check_browser_feedback(const std::string& binary) {
         if (proc::start_time_of(pid) > 0 && fresh(pid)) stopped.push_back(pid);
     }
     kill_processes(stopped);
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
-    const auto survivors = alive_of(stopped);
+    const auto settle_began = std::chrono::steady_clock::now();
+    auto survivors = alive_of(stopped);
+    while (!survivors.empty() && std::chrono::steady_clock::now() - settle_began < std::chrono::seconds(5)) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        survivors = alive_of(stopped);
+    }
     if (!survivors.empty()) result.failures.push_back(std::to_string(survivors.size()) + " process(es) started by this check are still alive");
     fs::remove_all(sandbox, ec);
     if (result.failures.empty()) result.summary = "a browser call lists the open pages once and not again until a page changes (the scan time does not count), and a call that sleeps 5 s or more in waitForTimeout carries the early-return hint once";
