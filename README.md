@@ -53,7 +53,7 @@ A layer that sets `"disabled": true` for a name removes that server, so `{"mcpSe
 
 A Linux container where Chromium's sandbox is blocked makes the browser refuse to start, with `no usable sandbox`. The default entry does not set `PLAYWRITER_NO_SANDBOX`, because that turns off Chromium's sandbox on every machine that runs the default. On the Ubuntu container this work runs in, `/usr/bin/chromium` is a wrapper that adds `--no-sandbox`, so the default starts there without the flag. Where Chromium is not wrapped that way, set it in a layer, restating the whole playwriter entry:
 
-    {"mcpServers":{"playwriter":{"command":"node","args":["${HOME}/.gmnew/pw/bin/playwriter-project"],"env":{"PLAYWRITER_TELEMETRY":"0","PLAYWRITER_NO_SANDBOX":"1"},"envDefaults":{"PLAYWRITER_BROWSER_PATH":"/usr/bin/chromium","PLAYWRITER_IDLE_MS":"28800000","PLAYWRITER_CHROMIUM_ARGS":"[\"--enable-unsafe-webgpu\",\"--enable-features=Vulkan\",\"--use-vulkan=swiftshader\",\"--enable-unsafe-swiftshader\"]"},"ignore":[".playwriter/"],"deny":["reset"],"lazy":true,"releaseAtRunEnd":false,"timeoutMs":300000,"startupTimeoutMs":600000}}}
+    {"mcpServers":{"playwriter":{"command":"node","args":["${HOME}/.gmnew/pw/bin/playwriter-project"],"env":{"PLAYWRITER_TELEMETRY":"0","PLAYWRITER_NO_SANDBOX":"1"},"envDefaults":{"PLAYWRITER_BROWSER_PATH":"/usr/bin/chromium","PLAYWRITER_IDLE_MS":"28800000","PLAYWRITER_CHROMIUM_ARGS":"[\"--enable-unsafe-webgpu\",\"--enable-features=Vulkan\"]"},"ignore":[".playwriter/"],"deny":["reset"],"lazy":true,"releaseAtRunEnd":false,"timeoutMs":300000,"startupTimeoutMs":600000}}}
 
 Setup registers only gm with the host, so the worker is the only thing that starts playwriter.
 
