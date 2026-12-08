@@ -37,7 +37,7 @@ jobs:
             ccache: true
             extra: -DCMAKE_OSX_ARCHITECTURES=x86_64
             minutes: 75
-          - os: macos-14
+          - os: macos-15
             preset: arm64-macos-release
             target: arm64-macos
             ccache: true
