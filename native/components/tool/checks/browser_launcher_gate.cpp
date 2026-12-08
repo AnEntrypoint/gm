@@ -703,7 +703,7 @@ CheckResult check_browser_session_restore(const std::string&) {
                 if (!closed) std::this_thread::sleep_for(std::chrono::milliseconds(100));
             }
             if (!closed) {
-                inner.failures.push_back("the browser (pid " + std::to_string(gate.browser_pid) + ") was still running 60 s after Browser.close");
+                inner.failures.push_back("the browser (pid " + std::to_string(gate.browser_pid) + ") was still running 60 s after Browser.close; debug port " + debug_port_of(context) + "; gate status: " + support::tail_of(context.run("status", 30000).out, 300) + "; gate.log: " + support::tail_of(read_text(context.workspace / ".playwriter" / "gate.log"), 600) + "; browser.log: " + support::tail_of(read_text(context.workspace / ".playwriter" / "browser.log"), 400));
                 return;
             }
             const auto restarted = context.run("start", 120000);
