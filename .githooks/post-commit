@@ -1,0 +1,5 @@
+#!/bin/sh
+if ! git push origin HEAD:main; then
+  echo "post-commit: push of $(git rev-parse --short HEAD) to origin main was refused (see above); the commit is local only" >&2
+  exit 1
+fi
