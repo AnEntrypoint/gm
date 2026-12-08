@@ -19,9 +19,14 @@ export GM_SHIP_CCACHE="$CCACHE_BIN" CCACHE_DIR CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-
 [ -d "$CCACHE_DIR" ] || { echo "ship: the compiler cache directory $CCACHE_DIR is missing; nothing ran"; exit 1; }
 [ -n "$1" ] && tail --pid="$1" -f /dev/null
 TREE=$(git rev-parse --short HEAD)
+EDGEJS_KEY=$(sh tools/edgejs/key.sh)
+EDGEJS_KEYED=${SHARED_EDGEJS_DIR:-/workspace/tmp/edge/$EDGEJS_KEY}
+sh tools/edgejs/populate.sh /workspace/tmp/gm/edgejs "$EDGEJS_KEYED" >/dev/null 2>&1 || true
 EDGEJS_TREE=$PWD/build/release/edgejs
-[ -d "$EDGEJS_TREE/src" ] && [ -f "$EDGEJS_TREE/build/libedge_cli.a" ] || EDGEJS_TREE=${SHARED_EDGEJS_DIR:-/workspace/tmp/gm/edgejs}
+[ -d "$EDGEJS_TREE/src" ] && [ -f "$EDGEJS_TREE/build/libedge_cli.a" ] || EDGEJS_TREE=$EDGEJS_KEYED
+[ -d "$EDGEJS_TREE/src" ] && [ -f "$EDGEJS_TREE/build/libedge_cli.a" ] || EDGEJS_TREE=/workspace/tmp/gm/edgejs
 [ -d "$EDGEJS_TREE/src" ] && [ -f "$EDGEJS_TREE/build/libedge_cli.a" ] || EDGEJS_TREE=
+echo "ship: edge.js tree ${EDGEJS_TREE:-none} (key $EDGEJS_KEY)"
 export TMPDIR=$SCRATCH GMNEW_EDGEJS_DIR=${GMNEW_EDGEJS_DIR:-$EDGEJS_TREE}
 part() {
   label=$1; shift
