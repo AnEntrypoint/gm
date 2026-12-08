@@ -123,8 +123,12 @@ CheckResult check_lazy_browser(const std::string& binary) {
         if (proc::start_time_of(pid) == start) stopped.push_back(pid);
     }
     kill_processes(stopped);
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
-    const auto survivors = alive_of(stopped);
+    const auto settle_began = std::chrono::steady_clock::now();
+    auto survivors = alive_of(stopped);
+    while (!survivors.empty() && std::chrono::steady_clock::now() - settle_began < std::chrono::seconds(5)) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        survivors = alive_of(stopped);
+    }
     if (!survivors.empty()) {
         std::string ids;
         for (const long long pid : survivors) ids += (ids.empty() ? "" : " ") + std::to_string(pid);
