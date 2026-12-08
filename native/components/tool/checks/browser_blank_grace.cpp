@@ -81,8 +81,12 @@ CheckResult check_browser_blank_grace(const std::string& binary) {
         if (proc::start_time_of(pid) > 0 && fresh(pid)) stopped.push_back(pid);
     }
     kill_processes(stopped);
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
-    const auto survivors = alive_of(stopped);
+    const auto settle_began = std::chrono::steady_clock::now();
+    auto survivors = alive_of(stopped);
+    while (!survivors.empty() && std::chrono::steady_clock::now() - settle_began < std::chrono::seconds(5)) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        survivors = alive_of(stopped);
+    }
     if (!survivors.empty()) result.failures.push_back(std::to_string(survivors.size()) + " process(es) started by this check are still alive");
     fs::remove_all(sandbox, ec);
     result.summary = "a page created blank beside a real page is still open " + std::to_string(kQuietMs) + " ms later, so the gate's blank-tab sweep cannot close it under a pending navigation";
