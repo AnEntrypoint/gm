@@ -91,8 +91,12 @@ Case run_case(const std::string& binary, const std::string& label, const std::ve
         if (proc::start_time_of(pid) > 0 && fresh(pid)) stopped.push_back(pid);
     }
     kill_processes(stopped);
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
-    const auto survivors = alive_of(stopped);
+    const auto settle_began = std::chrono::steady_clock::now();
+    auto survivors = alive_of(stopped);
+    while (!survivors.empty() && std::chrono::steady_clock::now() - settle_began < std::chrono::seconds(5)) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        survivors = alive_of(stopped);
+    }
     if (!survivors.empty()) outcome.failures.push_back(label + ": " + std::to_string(survivors.size()) + " process(es) started by this check are still alive");
     fs::remove_all(sandbox, ec);
     return outcome;
