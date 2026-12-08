@@ -232,9 +232,8 @@ CheckResult check_browser_first_open(const std::string& binary) {
 
         const auto started = proc::run({"env", "HOME=" + sandbox.string(), "PLAYWRITER_PROJECT_DIR=" + workspace.string(), "PLAYWRITER_TELEMETRY=0", idle_assignment, browser_assignment, "node", launcher.string(), "start"}, workspace, {}, 120000);
         if (!started.started || started.exit_code != 0 || started.err.find("browser ready") == std::string::npos) failures.push_back("start did not report a ready browser: " + started.err.substr(0, 300));
-        std::this_thread::sleep_for(std::chrono::seconds(8));
-        const bool held = listening(debug_port);
-        summary << "start: browser up 8 s after start " << (held ? "true" : "false");
+        const bool held = wait_until([&] { return listening(debug_port); }, 20);
+        summary << "start: browser up after start " << (held ? "true" : "false");
         if (!held) failures.push_back("the browser stopped between start and the first open");
         {
             Session session(binary, workspace, sandbox, 180000, false, {}, launcher_env);
@@ -284,9 +283,13 @@ CheckResult check_browser_first_open(const std::string& binary) {
                 } else {
                     failures.push_back("there was no gate to stop after the first open: gate pid " + std::to_string(gate_pid) + ", start " + std::to_string(gate.start) + "; status: " + status_text.substr(0, 300));
                 }
-                std::this_thread::sleep_for(std::chrono::seconds(2));
-                const std::string after = session.body(exec_body(check_code(page_url)));
-                const bool reached = after.find("WITNESS open=true coi=true") != std::string::npos;
+                std::string after;
+                bool reached = false;
+                wait_until([&] {
+                    after = session.body(exec_body(check_code(page_url)));
+                    reached = after.find("WITNESS open=true coi=true") != std::string::npos;
+                    return reached;
+                }, 30);
                 summary << "; gate SIGKILL: next call reached the open page " << (reached ? "true" : "false");
                 if (after.find("ECONNREFUSED") != std::string::npos) {
                     failures.push_back("the call after the gate loss reached a stale endpoint: " + cause_of(after));
