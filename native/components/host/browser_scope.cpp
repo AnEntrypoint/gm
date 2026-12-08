@@ -24,6 +24,14 @@ namespace {
 
 namespace fs = std::filesystem;
 
+long long serve_pid() {
+#if defined(_WIN32)
+    return static_cast<long long>(_getpid());
+#else
+    return static_cast<long long>(getpid());
+#endif
+}
+
 std::optional<std::string> script_from_file(const std::string& text) {
     if (text.empty() || text.size() > 4096 || text.find('\n') != std::string::npos) return std::nullopt;
     std::error_code ec;
@@ -51,7 +59,8 @@ constexpr int kGoneBackoffMs = 250;
 const char* kOpenRunContext =
     "{ if (typeof browser.isConnected === 'function' && !browser.isConnected()) throw new Error('gm-browser-gone-before-body: the project browser stopped under this executor, before the body ran; the host resends the call'); "
     "const sleep = (ms) => new Promise((done) => setTimeout(done, ms)); "
-    "const live = async () => { let last = null; for (let attempt = 0; attempt < 5; attempt += 1) { for (const c of browser.contexts()) { try { let open = null; for (const blank of [false, true]) if (!open) for (const p of c.pages()) { if (p.isClosed() || (p.url() === 'about:blank') !== blank) continue; const cdp = await c.newCDPSession(p); const { targetInfo } = await cdp.send('Target.getTargetInfo'); await cdp.detach(); if (!elsewhere.has(targetInfo.targetId)) { open = p; break; } } if (open) return { home: c, page: open, adopted: true }; return { home: c, page: await c.newPage(), adopted: false }; } catch (e) { last = e; } } try { const fresh = await browser.newContext(); try { return { home: fresh, page: await fresh.newPage(), adopted: false }; } catch (e) { last = e; await fresh.close().catch(() => {}); } } catch (e) { last = e; } await sleep(200 * 2 ** attempt); } throw new Error('gm-browser-gone-before-body: no listed context takes a page: ' + String(last && last.message)); }; "
+    "const claim = (id) => { const fs = require('fs'); const dir = claimDir + '/' + id; const me = String(claimOwner); try { fs.mkdirSync(dir); fs.writeFileSync(dir + '/owner', me); return true; } catch (e) {} let other = null; try { other = fs.readFileSync(dir + '/owner', 'utf8').trim(); } catch (e) { return false; } if (other === me) return true; let alive = true; try { process.kill(Number(other), 0); } catch (e) { alive = e.code === 'EPERM'; } if (alive) return false; try { fs.renameSync(dir, dir + '.stale-' + me); fs.rmSync(dir + '.stale-' + me, { recursive: true, force: true }); fs.mkdirSync(dir); fs.writeFileSync(dir + '/owner', me); return true; } catch (e) { return false; } }; "
+    "const live = async () => { let last = null; for (let attempt = 0; attempt < 5; attempt += 1) { for (const c of browser.contexts()) { try { let open = null; for (const blank of [false, true]) if (!open) for (const p of c.pages()) { if (p.isClosed() || (p.url() === 'about:blank') !== blank) continue; const cdp = await c.newCDPSession(p); const { targetInfo } = await cdp.send('Target.getTargetInfo'); await cdp.detach(); if (!elsewhere.has(targetInfo.targetId) && claim(targetInfo.targetId)) { open = p; break; } } if (open) return { home: c, page: open, adopted: true }; return { home: c, page: await c.newPage(), adopted: false }; } catch (e) { last = e; } } try { const fresh = await browser.newContext(); try { return { home: fresh, page: await fresh.newPage(), adopted: false }; } catch (e) { last = e; await fresh.close().catch(() => {}); } } catch (e) { last = e; } await sleep(200 * 2 ** attempt); } throw new Error('gm-browser-gone-before-body: no listed context takes a page: ' + String(last && last.message)); }; "
     "const gmNewPage = async (first, args) => { let last = null; for (let attempt = 0; attempt < 5; attempt += 1) { const order = [first, ...browser.contexts()].filter((c, i, all) => c && all.indexOf(c) === i); for (const c of order) { try { return await c.newPage(...args); } catch (e) { last = e; } } try { const fresh = await browser.newContext(); try { return await fresh.newPage(...args); } catch (e) { last = e; await fresh.close().catch(() => {}); } } catch (e) { last = e; } await sleep(200 * 2 ** attempt); } throw last || new Error('no browser context accepted a new page'); }; "
     "if (!state.gmPage || state.gmPage.isClosed() || !state.gmProject) { const got = await live(); state.gmProject = got.home; state.gmPage = got.page; state.gmAdopted = got.adopted ? got.page : null; } "
     "state.gmRunPages = state.gmRunPages || new Set(); state.gmRunPages.add(state.gmPage); "
@@ -355,7 +364,10 @@ json::Value BrowserScope::user_execute(const json::Value& args) {
     const bool parenthesized = !trimmed.empty() && trimmed.front() == '(' && trimmed.back() == ')';
     const std::string body = single_expression || parenthesized ? "return await (" + trimmed + ");" : code;
     json::Value forwarded = args;
-    forwarded.set("code", "var elsewhere = new Set(" + elsewhere_literal(pages_file_) + "); " + std::string(kOpenRunContext) + body);
+    const fs::path claims = pages_file_.parent_path().parent_path() / ".claims";
+    std::error_code claims_ec;
+    fs::create_directories(claims, claims_ec);
+    forwarded.set("code", "var elsewhere = new Set(" + elsewhere_literal(pages_file_) + "); var claimDir = " + json::dump(json::Value(claims.string())) + "; var claimOwner = " + std::to_string(serve_pid()) + "; " + std::string(kOpenRunContext) + body);
     bool had_browser = false;
     {
         std::lock_guard lock(mutex_);
