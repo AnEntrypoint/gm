@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <optional>
 #include <regex>
+#include <set>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -402,7 +403,24 @@ json::Value run_verb(const std::string& name, const json::Value& args, const fs:
         if (gated) {
             if (!gate_arg->is_string() || trimmed(gate_arg->as_string()).empty()) return fail("gate must be a non-empty command string");
             const auto unsaved = git_in(dir, {"status", "--porcelain", "--untracked-files=no"});
-            if (!unsaved.ok || !trimmed(unsaved.output).empty()) return fail("refused: tracked changes are uncommitted, so the gate would not check what is pushed; commit them first; nothing pushed");
+            if (!unsaved.ok) return fail("refused: git status failed; nothing pushed");
+            std::set<std::string> dirty;
+            for (std::istringstream rows(unsaved.output); ;) {
+                std::string row;
+                if (!std::getline(rows, row)) break;
+                if (row.size() > 3) dirty.insert(trimmed(row.substr(3)));
+            }
+            if (!dirty.empty()) {
+                const auto base = git_in(dir, {"rev-parse", "--verify", "-q", "origin/main"});
+                const std::string from = base.ok && !trimmed(base.output).empty() ? trimmed(base.output) : std::string("4b825dc642cb6eb9a060e54bf8d69288fbee4904");
+                const auto pushing = git_in(dir, {"diff", "--name-only", from, "HEAD"});
+                if (!pushing.ok) return fail("refused: the files in the commits being pushed could not be listed; nothing pushed");
+                for (std::istringstream names(pushing.output); ;) {
+                    std::string name;
+                    if (!std::getline(names, name)) break;
+                    if (dirty.count(trimmed(name)) != 0) return fail("refused: tracked changes to " + trimmed(name) + " are uncommitted and that file is part of the commits being pushed, so the gate would not check what is pushed; commit it first; nothing pushed");
+                }
+            }
             const json::Value* limit = list_arg("gateTimeoutMs");
             const std::uint64_t timeout_ms = limit != nullptr && limit->is_number() && limit->as_number() >= 1 ? gm::saturating_cast<std::uint64_t>(limit->as_number()) : 3600000;
             const auto tip = trimmed(git_in(dir, {"rev-parse", "HEAD"}).output);
@@ -417,7 +435,7 @@ json::Value run_verb(const std::string& name, const json::Value& args, const fs:
             if (gated_run.timed_out) return fail("refused: the gate timed out after " + std::to_string(timeout_ms) + " ms; nothing pushed");
             if (gated_run.exit_code != 0) return fail("refused: the gate exited " + std::to_string(gated_run.exit_code) + " after " + taken + " s; nothing pushed: " + shown);
             const auto after = git_in(dir, {"status", "--porcelain", "--untracked-files=no"});
-            if (trimmed(git_in(dir, {"rev-parse", "HEAD"}).output) != tip || !after.ok || !trimmed(after.output).empty())
+            if (trimmed(git_in(dir, {"rev-parse", "HEAD"}).output) != tip || !after.ok || trimmed(after.output) != trimmed(unsaved.output))
                 return fail("refused: the gate changed HEAD or a tracked file, so what it checked is not what would be pushed; nothing pushed");
             gate_note = std::string("the gate passed in ") + taken + " s at " + tip.substr(0, 12);
         }
