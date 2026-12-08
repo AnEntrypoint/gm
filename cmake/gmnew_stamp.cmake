@@ -63,12 +63,23 @@ if(GIT_FOUND AND NOT "${head}" STREQUAL "unknown")
         ERROR_QUIET
         RESULT_VARIABLE head_full_rc)
     execute_process(
-        COMMAND "${GIT_EXECUTABLE}" status --porcelain -- . ":(exclude,literal).ccache"
+        COMMAND "${GIT_EXECUTABLE}" status --porcelain --untracked-files=no -- . ":(exclude,literal).ccache"
         WORKING_DIRECTORY "${SOURCE_DIR}"
-        OUTPUT_VARIABLE dirty_files
+        OUTPUT_VARIABLE dirty_tracked
         OUTPUT_STRIP_TRAILING_WHITESPACE
         ERROR_QUIET
         RESULT_VARIABLE dirty_rc)
+    execute_process(
+        COMMAND "${GIT_EXECUTABLE}" ls-files --others --exclude-standard -- native defaults
+        WORKING_DIRECTORY "${SOURCE_DIR}"
+        OUTPUT_VARIABLE dirty_untracked
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET)
+    set(dirty_files "${dirty_tracked}")
+    if(NOT "${dirty_untracked}" STREQUAL "")
+        string(APPEND dirty_files "\n${dirty_untracked}")
+    endif()
+    string(STRIP "${dirty_files}" dirty_files)
     execute_process(
         COMMAND "${GIT_EXECUTABLE}" rev-parse --verify -q refs/remotes/origin/main
         WORKING_DIRECTORY "${SOURCE_DIR}"
