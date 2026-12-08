@@ -31,3 +31,9 @@ It passes alone (46.6 s, ok) and in pairs with browser-scope and with blank-grac
 Cause. Not found. The gate's held state under load is the suspect, as is the 15 s window relative to the gate's start hold; the same timing-window class as the blank-page race above, which the exclusive set does not cover for this check.
 
 Until it is fixed, check-browser-idle-default is excluded from the concurrent witness; the four-way run is now three-way (browser-scope, lazy-browser, first-open), which passes.
+
+## check-browser-scope fails under concurrent load
+
+Status: open. It stays in the exclusive set (driver.cpp kExclusive), so ships run it alone.
+
+Evidence. In a three-way run with check-browser-first-open and check-lazy-browser, browser-scope failed six checks: "browser_tabs did not list the run's page" and "browser_tabs listed a project browser page as this run's: tabs: 1 in this run ... 2 in other runs (run peer pid ... running, 1 tab(s); no owner record, 1 tab(s))". So its project browser showed another run's tabs as this run's, which is the blank-page adoption race above seen from the tabs side. It passes alone and failed only under concurrent load.
