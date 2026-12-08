@@ -36,7 +36,7 @@ double host_load_per_core() {
 #endif
 
 constexpr double kQuietLoadPerCore = 0.5;
-constexpr int kQuietWaitSeconds = 300;
+constexpr int kQuietWaitSeconds = 600;
 
 double wait_for_quiet_host() {
     double load = host_load_per_core();

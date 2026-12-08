@@ -21,7 +21,7 @@ namespace fs = std::filesystem;
 constexpr int kWarm = 100;
 constexpr int kCalls = 400;
 constexpr int kWindows = 3;
-constexpr int kQuietWaitSeconds = 300;
+constexpr int kQuietWaitSeconds = 600;
 
 constexpr long long kLimitKb = 2048;
 

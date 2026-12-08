@@ -94,15 +94,19 @@ std::filesystem::path checkout_root() {
 
 constexpr int kDefaultCheckDeadlineSeconds = 240;
 
-int check_deadline_seconds() {
+constexpr int kLoadWaitDeadlineSeconds = 1500;
+
+int check_deadline_seconds(const std::string& name) {
     const char* given = std::getenv("GM_CHECK_DEADLINE_S");
     const int seconds = given == nullptr ? 0 : std::atoi(given);
-    return seconds > 0 ? seconds : kDefaultCheckDeadlineSeconds;
+    if (seconds > 0) return seconds;
+    if (name == "check-idle-cpu" || name == "check-worker-growth") return kLoadWaitDeadlineSeconds;
+    return kDefaultCheckDeadlineSeconds;
 }
 
 template <typename Check>
 gm::tool::CheckResult run_within_deadline(const Check& check, const std::string& binary) {
-    const int seconds = check_deadline_seconds();
+    const int seconds = check_deadline_seconds(check.name);
     std::mutex mutex;
     std::condition_variable finished_cv;
     bool finished = false;
