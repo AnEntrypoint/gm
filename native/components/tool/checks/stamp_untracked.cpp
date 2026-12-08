@@ -3,12 +3,18 @@
 
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <system_error>
 
 namespace gm::tool {
 namespace fs = std::filesystem;
 
 namespace {
+
+void put_file(const fs::path& file, const std::string& text) {
+    std::ofstream out(file, std::ios::binary);
+    out << text;
+}
 
 std::string build_state(const fs::path& root, const fs::path& script) {
     const fs::path output = root / "gmnew_build_info.hpp";
@@ -45,19 +51,19 @@ CheckResult check_stamp_untracked(const std::string& binary) {
         return result;
     }
     fs::copy_file(source, script, fs::copy_options::overwrite_existing, ec);
-    write_script(repo / "native" / "a.cc", "int a = 1;\n");
-    write_script(repo / "defaults" / "d.txt", "d\n");
-    write_script(repo / "README.md", "readme\n");
+    put_file(repo / "native" / "a.cc", "int a = 1;\n");
+    put_file(repo / "defaults" / "d.txt", "d\n");
+    put_file(repo / "README.md", "readme\n");
     proc::run({"git", "init", "-q", "-b", "main", repo.string()}, sandbox, {}, 30000);
     proc::run({"git", "-C", repo.string(), "add", "-A"}, sandbox, {}, 30000);
     proc::run({"git", "-C", repo.string(), "-c", "user.name=lanmower", "-c", "user.email=lanmower@users.noreply.github.com", "commit", "-q", "-m", "seed"}, sandbox, {}, 30000);
 
     const std::string clean = build_state(repo, script);
     if (clean != "clean") result.failures.push_back("a clean tree reads as \"" + clean + "\"");
-    write_script(repo / "stray.txt", "outside the source paths\n");
+    put_file(repo / "stray.txt", "outside the source paths\n");
     const std::string stray = build_state(repo, script);
     if (stray != "clean") result.failures.push_back("an untracked file outside native and defaults made the build \"" + stray + "\" (stamp must stay clean)");
-    write_script(repo / "native" / "new.cc", "int b = 2;\n");
+    put_file(repo / "native" / "new.cc", "int b = 2;\n");
     const std::string under = build_state(repo, script);
     if (under != "dirty") result.failures.push_back("an untracked file under native made the build \"" + under + "\" (it must be dirty)");
     fs::remove_all(sandbox, ec);
