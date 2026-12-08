@@ -12,3 +12,22 @@ Reverted fix. Each run claimed the page it picked by creating a directory named 
 Fix still needed. A claim must be released when the run that made it ends (or when its page is recorded), not by time. That needs a run-end hook in the host that the claim can be tied to; the browser-pages file is written on record, not on run end.
 
 Until it is fixed, check-browser-tabs-owner is excluded from the seven-way concurrent witness, and blank-reuse and feedback stay in the exclusive set.
+
+The same race is seen from check-browser-scope under concurrent load: its browser_tabs listed tabs of other runs as this run's ("tabs: 1 in this run ... 2 in other runs (run peer pid ... running)") and the tabs of other runs were not closable by it. It failed 6 checks in one three-way run and passed alone.
+
+## check-browser-first-open: start refused under concurrent load
+
+Status: open. Evidence. In a three-way run with check-browser-scope and check-lazy-browser, start reported "browser failed: connection error ECONNREFUSED" from the gate, and the browser stopped between start and the first open. The run was at host load 4.5 on 16 cores. It passes alone (44.3 s, ok) and in the earlier four-way run. Cause not found; the gate's listening state while a start is in progress is the first suspect.
+
+## check-browser-idle-default fails under concurrent load
+
+Status: open. Owner: gm native host (the gate's idle and held state) and the check's 15 s quiet window.
+
+Evidence. The check opens a page through the default launcher entry (PLAYWRITER_IDLE_MS 28800000), leaves it with no lease and no traffic for 15 s, and expects the gate to report that the open page keeps the browser up. Under concurrent load it fails with
+"the gate never reported that an open page keeps the browser up after the last lease ended", and in the seven-way and five-way runs with
+"the browser stopped during a quiet stretch with a page open and the default idle time".
+It passes alone (46.6 s, ok) and in pairs with browser-scope and with blank-grace. It failed in the seven-way run, in the five-way run and in the four-way run (exit 1), each at about 10 to 10.5 load on 16 cores.
+
+Cause. Not found. The gate's held state under load is the suspect, as is the 15 s window relative to the gate's start hold; the same timing-window class as the blank-page race above, which the exclusive set does not cover for this check.
+
+Until it is fixed, check-browser-idle-default is excluded from the concurrent witness; the four-way run is now three-way (browser-scope, lazy-browser, first-open), which passes.
