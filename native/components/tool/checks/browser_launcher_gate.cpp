@@ -405,12 +405,14 @@ bool page_listed(const Context& context) {
 CheckResult check_browser_keeps_pages(const std::string&) {
     CheckResult result = with_started_gate("keeps-pages", {}, [](const StartedGate& gate, const Context& context, CheckResult& inner) {
         cdp(context, "page");
-        std::this_thread::sleep_for(std::chrono::seconds(7));
+        const auto settled_at = std::chrono::steady_clock::now();
+        while (!page_listed(context) && std::chrono::steady_clock::now() - settled_at < std::chrono::seconds(20)) std::this_thread::sleep_for(std::chrono::seconds(1));
         const bool listed_before = page_listed(context);
         ::kill(static_cast<pid_t>(gate.browser_pid), SIGSTOP);
         std::this_thread::sleep_for(std::chrono::seconds(20));
         ::kill(static_cast<pid_t>(gate.browser_pid), SIGCONT);
-        std::this_thread::sleep_for(std::chrono::seconds(10));
+        const auto resumed_at = std::chrono::steady_clock::now();
+        while (!page_listed(context) && std::chrono::steady_clock::now() - resumed_at < std::chrono::seconds(30)) std::this_thread::sleep_for(std::chrono::seconds(1));
         const bool alive = proc::start_time_of(gate.browser_pid) == gate.browser_started;
         const bool listed = alive && page_listed(context);
         const std::string log = read_text(context.workspace / ".playwriter" / "gate.log");
