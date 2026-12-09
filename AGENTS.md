@@ -13,6 +13,7 @@ gm is one long-horizon worker: an MCP server that runs a task as one append-only
 
 - Work on main in the shared checkout. No clones, branches or worktrees. A witness may run on a tar copy of the tree; the edit and the commit happen in the checkout.
 - Commit only by explicit path with build/release/native/components/tool/gm-tool ship, author lanmower, no trailers on any commit or PR. Do not add a Co-Authored-By trailer.
+- Implement everything we can in one run, then fix everything that broke. Implement all items with no build or test between them. Then run one verification pass over the whole set, fix what it shows, and run one more pass. Build load is paid twice per run, never once per item.
 - Other agents edit this checkout at the same time. Edit only your scope, with Edit and exact text after a fresh read.
 - Native peers reload on a leaf or binary change at a step boundary; a skill change is read on the next call. A peer reads leaves, skills and defaults only from its own install (~/.gmnew/current), so a checkout edit reaches a peer only through an install (gm-tool check-install-follows).
 - ASCII only in every file. No decorative symbols.
