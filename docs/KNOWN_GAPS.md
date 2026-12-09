@@ -37,3 +37,7 @@ Until it is fixed, check-browser-idle-default is excluded from the concurrent wi
 Status: open. It stays in the exclusive set (driver.cpp kExclusive), so ships run it alone.
 
 Evidence. In a three-way run with check-browser-first-open and check-lazy-browser, browser-scope failed six checks: "browser_tabs did not list the run's page" and "browser_tabs listed a project browser page as this run's: tabs: 1 in this run ... 2 in other runs (run peer pid ... running, 1 tab(s); no owner record, 1 tab(s))". So its project browser showed another run's tabs as this run's, which is the blank-page adoption race above seen from the tabs side. It passes alone and failed only under concurrent load.
+
+## Docs-only ships reuse the pass
+
+Status: fixed in the ship that records this note (2026-12-09). Phase B markers are keyed by the build key (the native and defaults trees of HEAD). A commit that changes neither tree keeps its key, so the sharded ship skips the binary build and the checks and pushes. Witness: the ship log of this commit names the skip.
