@@ -197,7 +197,7 @@ CheckResult check_ship_push(const std::string& binary) {
     std::tie(pending, waited_seconds) = push_with_ci({"GM_SHIP_CI_WAIT_MINUTES=1", "GM_SHIP_CI_POLL_SECONDS=1"});
     expect(pending.exit_code == 0 && pending.out.find("is green on " + sha) != std::string::npos, "GM_SHIP_CI_WAIT_MINUTES did not keep waiting until the run was green: " + pending.out.substr(0, 500));
 
-    commit_file(work, "stale.txt", "stale\n");
+    commit_file(work, "native/stale.txt", "stale\n");
     const std::string fresh = local_head();
     const std::string before_stale = remote_head();
     write_shards(first);
