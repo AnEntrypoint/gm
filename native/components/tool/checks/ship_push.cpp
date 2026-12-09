@@ -105,7 +105,7 @@ CheckResult check_ship_push(const std::string& binary) {
     expect(read_text(seen) == "check-seeded 77.0\n", "the copy did not start from the checkout's recorded check seconds, so Phase B on it orders its checks by a flat 30 s: " + read_text(seen));
     expect(read_text(work / "build" / "release" / "phase-b-durations.txt") == "check-measured 5.5\n", "the seconds a passing Phase B measured on the copy were not carried back to the checkout: " + read_text(work / "build" / "release" / "phase-b-durations.txt"));
 
-    commit_file(work, "b.txt", "two\n");
+    commit_file(work, "native/b.txt", "two\n");
     const std::string second = local_head();
     outcome = push("false");
     expect(outcome.exit_code != 0 && outcome.out.find("Phase B did not pass") != std::string::npos, "a red Phase B on the copy did not refuse the push: " + outcome.out.substr(0, 300));
