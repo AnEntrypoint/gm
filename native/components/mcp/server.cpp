@@ -230,8 +230,8 @@ const std::string kNextContextDescription =
     "or that many milliseconds pass, at most 60000. A hold that passes with nothing pending takes no step and "
     "returns progress. child: true makes the call a read by a subagent on this "
     "connection: it takes no step, claims no pending event, and its reply has role child and the owning run. run, "
-    "with child, names that owning run, and another run is refused. compactChildren: true summarizes child run_code "
-    "and code-call generations into counts with a seq range and a gm.query_log note, while pending, parent-action, "
+    "with child, names that owning run, and another run is refused. compactChildren defaults to true and summarizes child run_code "
+    "and code-call generations into counts with a seq range and a gm.query_log note; pass compactChildren: false to replay them in full. While pending, parent-action, "
     "job, row and recovery events stay full; the default feed is unchanged. task, when set, replaces the run's "
     "task text; use it in the first step when a host cut the slash-command task to its first word. A later task replacement needs owner:true, from the owning run or from a child context (child: true) alike. After finish, the successor run inherits the ended run's task, so a new task on its first call needs owner:true.";
 const std::string kFinishDescription =
@@ -245,7 +245,7 @@ std::string run_code_description(const std::string& verb_names) {
     return "Run a JavaScript body in the project. Text that holds backticks or ${ (a script, a template, a shell command) goes in data, any JSON value, which the body reads as data. The body is an ES module when format is esm and CommonJS when format is cjs. "
            "Left out, format follows the project's package.json type (type module is esm, anything else is cjs). "
            "A CommonJS body loads with require() and cannot use a static import. Static imports (single or multi-line) load "
-           "ES modules, and require() loads CommonJS; each project file loads in its own format (.mjs is ES module, .cjs is "
+           "ES modules, and require() loads CommonJS; edit_file takes path, old and new (old_string and new_string are accepted aliases; replaceAll is optional); each project file loads in its own format (.mjs is ES module, .cjs is "
            "CommonJS, .js follows the package.json type), and each file is read from disk when the call runs. Relative paths "
            "resolve against the project root. Paths may point inside or outside the workspace, for the body's own require and "
            "import and for the file verbs alike; an outside path should be absolute. A non-literal import() or require() is "
@@ -2417,7 +2417,7 @@ struct Server::State {
         const Value* wait_arg = args.find("waitMs");
         double wait_ms = wait_arg && wait_arg->is_number() && wait_arg->as_number() > 0 ? std::min(wait_arg->as_number(), kMaxWaitMs * clock_scale()) : 0;
         const Value* compact_arg = args.find("compactChildren");
-        bool compact_children = compact_arg && compact_arg->is_bool() && compact_arg->as_bool();
+        bool compact_children = !(compact_arg && compact_arg->is_bool()) || compact_arg->as_bool();
         const Value* task_arg = args.find("task");
         std::string corrected = task_arg && task_arg->is_string() ? trim(task_arg->as_string()) : "";
         const Value* owner_arg = args.find("owner");
