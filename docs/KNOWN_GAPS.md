@@ -41,3 +41,7 @@ Evidence. In a three-way run with check-browser-first-open and check-lazy-browse
 ## Docs-only ships reuse the pass
 
 Status: fixed in the ship that records this note (2026-12-09). Phase B markers are keyed by the build key (the native and defaults trees of HEAD). A commit that changes neither tree keeps its key, so the sharded ship skips the binary build and the checks and pushes. Witness: the ship log of this commit names the skip.
+
+## check-browser-idle-default under load: the gate exits without a log line
+
+Status: open. Evidence (2026-12-09, four browser checks run together with two CPU burners on 16 cores, load 9 to 16): the gate log of the failing run reads only the start (gate on, project, flags, browser started at 16:40:24) and then nothing: no last-lease line, no stop line, no keeps-the-browser-up line, and status reports no gate running. The gate exited silently, so the cause is not in the log. A manual start of the same launcher with the same environment under the same load (no lease, no page) kept its gate and browser up with "no lease, but a start hold or an open page keeps the browser up". The check now prints the full gate log on failure; the next loaded run shows where it stops.

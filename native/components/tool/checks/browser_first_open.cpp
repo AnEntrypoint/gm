@@ -299,7 +299,7 @@ CheckResult check_browser_first_open(const std::string& binary) {
                 session.body(exec_body(close_code(page_url)));
                 session.stop();
                 if (!failures.empty()) {
-                    failures.push_back("gate log tail: " + tail_of(read_text(workspace / ".playwriter" / "gate.log"), 1500));
+                    failures.push_back("gate log tail: " + tail_of(read_text(workspace / ".playwriter" / "gate.log"), 8000));
                     failures.push_back("browser log tail: " + tail_of(read_text(workspace / ".playwriter" / "browser.log"), 1000));
                 }
             }
