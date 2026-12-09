@@ -62,6 +62,10 @@ CheckResult check_ship_push(const std::string& binary) {
     put(work / "README.md", "readme\n");
     put(work / "DESIGN.md", "design\n");
     put(work / "AGENTS.md", "agents\n");
+    fs::create_directories(work / "native");
+    fs::create_directories(work / "defaults");
+    put(work / "native" / "seed.txt", "native\n");
+    put(work / "defaults" / "seed.txt", "defaults\n");
     git(work, {"add", "-A"});
     git(work, {"commit", "-q", "-m", "seed"});
     git(work, {"push", "-q", "-u", "origin", "main"});
@@ -69,8 +73,9 @@ CheckResult check_ship_push(const std::string& binary) {
     auto local_head = [&] { return line(git(work, {"rev-parse", "HEAD"})); };
     auto write_shards = [&](const std::string& commit) {
         const std::string tree = line(git(work, {"rev-parse", commit + "^{tree}"}));
+        const std::string key = line(git(work, {"rev-parse", commit + ":native"})) + ":" + line(git(work, {"rev-parse", commit + ":defaults"}));
         fs::create_directories(work / "build" / "release");
-        for (const char* index : {"1", "2", "3", "4"}) put(work / "build" / "release" / (std::string("phase-b-shard-") + index + "-of-4.pass"), commit + "\n" + tree + "\n");
+        for (const char* index : {"1", "2", "3", "4"}) put(work / "build" / "release" / (std::string("phase-b-shard-") + index + "-of-4.pass"), commit + "\n" + tree + "\n" + key + "\n");
     };
     auto push = [&](const std::string& phase_b) {
         write_shards(local_head());
