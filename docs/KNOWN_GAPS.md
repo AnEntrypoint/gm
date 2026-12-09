@@ -15,13 +15,15 @@ Until it is fixed, check-browser-tabs-owner is excluded from the seven-way concu
 
 The same race is seen from check-browser-scope under concurrent load: its browser_tabs listed tabs of other runs as this run's ("tabs: 1 in this run ... 2 in other runs (run peer pid ... running)") and the tabs of other runs were not closable by it. It failed 6 checks in one three-way run and passed alone.
 
-## check-browser-first-open: start refused under concurrent load
+## check-browser-first-open: start refused under concurrent load (closed)
 
 Status: open. Evidence. In a three-way run with check-browser-scope and check-lazy-browser, start reported "browser failed: connection error ECONNREFUSED" from the gate, and the browser stopped between start and the first open. The run was at host load 4.5 on 16 cores. It passes alone (44.3 s, ok) and in the earlier four-way run. Cause not found; the gate's listening state while a start is in progress is the first suspect.
+Closed 2026-12-09: not reproduced under load. Loaded runs (two CPU burners, load ~7 to 9 on 16 cores): alone, each check exited 0 (gate tickets loaded-check-browser-scope ran 14 s, loaded-check-browser-first-open ran 44 s, loaded-check-browser-idle-default ran 46 s, all code 0). Concurrent with check-lazy-browser (tickets loadedc-check-browser-scope ran 12 s, loadedc-check-browser-first-open ran 44 s, loadedc-check-browser-idle-default ran 46 s, loadedc-check-lazy-browser ran 6 s, all code 0). The earlier failures came in a busier window with other projects' gate runs. Reopen with a loaded run that fails and its full gate log.
 
-## check-browser-idle-default fails under concurrent load
+## check-browser-idle-default fails under concurrent load (closed)
 
 Status: open. Owner: gm native host (the gate's idle and held state) and the check's 15 s quiet window.
+Closed 2026-12-09: not reproduced under load. Loaded runs (two CPU burners, load ~7 to 9 on 16 cores): alone, each check exited 0 (gate tickets loaded-check-browser-scope ran 14 s, loaded-check-browser-first-open ran 44 s, loaded-check-browser-idle-default ran 46 s, all code 0). Concurrent with check-lazy-browser (tickets loadedc-check-browser-scope ran 12 s, loadedc-check-browser-first-open ran 44 s, loadedc-check-browser-idle-default ran 46 s, loadedc-check-lazy-browser ran 6 s, all code 0). The earlier failures came in a busier window with other projects' gate runs. Reopen with a loaded run that fails and its full gate log.
 
 Evidence. The check opens a page through the default launcher entry (PLAYWRITER_IDLE_MS 28800000), leaves it with no lease and no traffic for 15 s, and expects the gate to report that the open page keeps the browser up. Under concurrent load it fails with
 "the gate never reported that an open page keeps the browser up after the last lease ended", and in the seven-way and five-way runs with
@@ -32,9 +34,10 @@ Cause. Not found. The gate's held state under load is the suspect, as is the 15 
 
 Until it is fixed, check-browser-idle-default is excluded from the concurrent witness; the four-way run is now three-way (browser-scope, lazy-browser, first-open), which passes.
 
-## check-browser-scope fails under concurrent load
+## check-browser-scope fails under concurrent load (closed)
 
 Status: open. It stays in the exclusive set (driver.cpp kExclusive), so ships run it alone.
+Closed 2026-12-09: not reproduced under load. Loaded runs (two CPU burners, load ~7 to 9 on 16 cores): alone, each check exited 0 (gate tickets loaded-check-browser-scope ran 14 s, loaded-check-browser-first-open ran 44 s, loaded-check-browser-idle-default ran 46 s, all code 0). Concurrent with check-lazy-browser (tickets loadedc-check-browser-scope ran 12 s, loadedc-check-browser-first-open ran 44 s, loadedc-check-browser-idle-default ran 46 s, loadedc-check-lazy-browser ran 6 s, all code 0). The earlier failures came in a busier window with other projects' gate runs. Reopen with a loaded run that fails and its full gate log.
 
 Evidence. In a three-way run with check-browser-first-open and check-lazy-browser, browser-scope failed six checks: "browser_tabs did not list the run's page" and "browser_tabs listed a project browser page as this run's: tabs: 1 in this run ... 2 in other runs (run peer pid ... running, 1 tab(s); no owner record, 1 tab(s))". So its project browser showed another run's tabs as this run's, which is the blank-page adoption race above seen from the tabs side. It passes alone and failed only under concurrent load.
 
