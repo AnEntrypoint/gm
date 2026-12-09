@@ -80,9 +80,15 @@ Case run_case(const std::string& binary, const std::string& label, const std::ve
         session.stop();
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(quiet_ms));
+    const auto settle_started = std::chrono::steady_clock::now();
+    std::string gate_text = read_text(workspace / ".playwriter" / "gate.log");
+    while (!contains(gate_text, "keeps the browser up") && !contains(gate_text, "stopping browser") && std::chrono::steady_clock::now() - settle_started < std::chrono::seconds(60)) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
+        gate_text = read_text(workspace / ".playwriter" / "gate.log");
+    }
     const auto status = proc::run({"env", "HOME=" + sandbox.string(), "PLAYWRITER_PROJECT_DIR=" + workspace.string(), "node", launcher.string(), "status"}, workspace, {}, 60000);
     outcome.status = status.out + status.err;
-    outcome.gate_log = read_text(workspace / ".playwriter" / "gate.log");
+    outcome.gate_log = gate_text;
     std::vector<long long> roots = mine;
     for (const long long pid : reported) roots.push_back(pid);
     for (const long long pid : processes_mentioning(sandbox.string())) roots.push_back(pid);
