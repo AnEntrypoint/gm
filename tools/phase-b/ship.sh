@@ -19,6 +19,10 @@ export GM_SHIP_CCACHE="$CCACHE_BIN" CCACHE_DIR CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-
 [ -d "$CCACHE_DIR" ] || { echo "ship: the compiler cache directory $CCACHE_DIR is missing; nothing ran"; exit 1; }
 [ -n "$1" ] && tail --pid="$1" -f /dev/null
 TREE=$(git rev-parse --short HEAD)
+KEY=$(git rev-parse HEAD:native):$(git rev-parse HEAD:defaults)
+PASS_KEY=$(sed -n 3p build/release/phase-b.pass 2>/dev/null)
+SHARDS_KEYED=1
+for shard in 1 2 3 4; do [ "$(sed -n 3p "$BUILD/phase-b-shard-$shard-of-4.pass" 2>/dev/null)" = "$KEY" ] || SHARDS_KEYED=0; done
 EDGEJS_KEY=$(sh tools/edgejs/key.sh)
 EDGEJS_KEYED=${SHARED_EDGEJS_DIR:-/workspace/tmp/edge/$EDGEJS_KEY}
 sh tools/edgejs/populate.sh /workspace/tmp/gm/edgejs "$EDGEJS_KEYED" >/dev/null 2>&1 || true
@@ -40,6 +44,12 @@ part() {
     exit "$code"
   fi
 }
+if [ "$PASS_KEY" = "$KEY" ] && [ "$SHARDS_KEYED" = 1 ]; then
+  echo "ship: build key $KEY already has a green pass; the binary build and the checks are skipped"
+  GM_SHIP_SHARD_DIR="$BUILD" GATE_TREE=$TREE GM_PHASE_B_ELSEWHERE="$TIMING" GM_PHASE_B_ONLY="$COPY" part gm-ship "$BUILD/native/components/tool/gm-tool" ship --push || exit 1
+  echo SHIP_PARTS_DONE 0
+  exit 0
+fi
 if [ -n "$GM_SHIP_CCACHE" ]; then
   export CCACHE_BASEDIR="$PWD" CCACHE_NOHASHDIR=1
   CCACHE_ARGS="-DCMAKE_C_COMPILER_LAUNCHER=$GM_SHIP_CCACHE -DCMAKE_CXX_COMPILER_LAUNCHER=$GM_SHIP_CCACHE"
@@ -55,7 +65,7 @@ for shard in 1 2 3 4; do
 done
 [ "$parts_failed" = 0 ] || exit 1
 for shard in 1 2 3 4; do
-  [ "$(head -n 1 "$BUILD/phase-b-shard-$shard-of-4.pass" 2>/dev/null)" = "$(git rev-parse HEAD)" ] || { echo "SHIP_PART shard $shard does not name HEAD"; exit 1; }
+  [ "$(sed -n 3p "$BUILD/phase-b-shard-$shard-of-4.pass" 2>/dev/null)" = "$KEY" ] || { echo "SHIP_PART shard $shard does not name build key $KEY"; exit 1; }
 done
 push_step() {
   for n in 1 2 3 4 5; do

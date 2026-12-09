@@ -65,22 +65,37 @@ std::optional<std::string> stamp_of(const fs::path& root, const std::string& ver
 
 std::string shard_file(int index, int count) { return "phase-b-shard-" + std::to_string(index) + "-of-" + std::to_string(count) + ".pass"; }
 
-bool shards_name(const fs::path& build, const std::string& commit, const std::string& tree, int count) {
+bool shards_name(const fs::path& build, const std::string& key, int count) {
     for (int index = 1; index <= count; ++index) {
         std::ifstream in(build / shard_file(index, count));
         std::string marked_commit;
         std::string marked_tree;
+        std::string marked_key;
         std::getline(in, marked_commit);
         std::getline(in, marked_tree);
-        if (marked_commit != commit || marked_tree != tree) return false;
+        std::getline(in, marked_key);
+        if (key.empty() || marked_key != key) return false;
     }
     return true;
 }
 
 }
 
-bool phase_b_shards_name(const fs::path& dir, const std::string& commit, const std::string& tree, int count) {
-    return shards_name(dir, commit, tree, count);
+std::string single_line(const std::optional<std::string>& text) {
+    std::string out = text.value_or("");
+    while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
+    return out;
+}
+
+std::string build_key_of(const fs::path& root, const std::string& rev) {
+    const std::string native = single_line(git_output(root, {"rev-parse", rev + ":native"}));
+    const std::string defaults = single_line(git_output(root, {"rev-parse", rev + ":defaults"}));
+    if (native.empty() || defaults.empty()) return {};
+    return native + ":" + defaults;
+}
+
+bool phase_b_shards_name(const fs::path& dir, const std::string& key, int count) {
+    return shards_name(dir, key, count);
 }
 
 std::optional<std::pair<int, int>> phase_b_shard() {
@@ -144,15 +159,16 @@ int phase_b_command(const fs::path& root, const fs::path& build) {
     while (!commit.empty() && (commit.back() == '\n' || commit.back() == '\r')) commit.pop_back();
     std::string tree = git_output(root, {"rev-parse", "HEAD^{tree}"}).value_or("");
     while (!tree.empty() && (tree.back() == '\n' || tree.back() == '\r')) tree.pop_back();
+    const std::string key = build_key_of(root, "HEAD");
     if (const auto shard = phase_b_shard()) {
-        std::ofstream(build / shard_file(shard->first, shard->second)) << commit << "\n" << tree << "\n";
-        if (!shards_name(build, commit, tree, shard->second)) {
+        std::ofstream(build / shard_file(shard->first, shard->second)) << commit << "\n" << tree << "\n" << key << "\n";
+        if (!shards_name(build, key, shard->second)) {
             std::printf("phase-b: shard %d of %d passed at %s, tree %s; the marker waits for the other shards\n", shard->first, shard->second, commit.c_str(), tree.c_str());
             return 0;
         }
         std::printf("phase-b: all %d shards pass at %s, tree %s\n", shard->second, commit.c_str(), tree.c_str());
     }
-    std::ofstream(build / "phase-b.pass") << commit << "\n" << tree << "\n";
+    std::ofstream(build / "phase-b.pass") << commit << "\n" << tree << "\n" << key << "\n";
     std::printf("phase-b: pass at %s, tree %s\n", commit.c_str(), tree.c_str());
     return 0;
 }

@@ -139,7 +139,8 @@ std::vector<GateCheck> run_gate(const std::filesystem::path& root);
 int gate_command(const std::filesystem::path& root);
 int phase_b_command(const std::filesystem::path& root, const std::filesystem::path& build);
 std::optional<std::pair<int, int>> phase_b_shard();
-bool phase_b_shards_name(const std::filesystem::path& dir, const std::string& commit, const std::string& tree, int count);
+bool phase_b_shards_name(const std::filesystem::path& dir, const std::string& key, int count);
+std::string build_key_of(const std::filesystem::path& root, const std::string& rev);
 int shard_check_command(const std::filesystem::path& root, const std::filesystem::path& dir);
 
 extern const char* const kScratchMarker;

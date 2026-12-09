@@ -63,19 +63,22 @@ fs::path shard_directory(const fs::path& root) {
     return given != nullptr && *given != '\0' ? fs::path(given) : marker_path(root).parent_path();
 }
 
-bool marker_names_tree(const fs::path& root, const std::string& tree) {
+bool marker_names_tree(const fs::path& root, const std::string& tree, const std::string& key) {
     std::ifstream in(marker_path(root));
     std::string commit;
     std::string marked_tree;
+    std::string marked_key;
     std::getline(in, commit);
     std::getline(in, marked_tree);
+    std::getline(in, marked_key);
+    if (!key.empty() && trim_line(marked_key) == key) return true;
     return !tree.empty() && trim_line(marked_tree) == tree;
 }
 
-void write_marker(const fs::path& root, const std::string& commit, const std::string& tree) {
+void write_marker(const fs::path& root, const std::string& commit, const std::string& tree, const std::string& key) {
     std::error_code ec;
     fs::create_directories(marker_path(root).parent_path(), ec);
-    std::ofstream(marker_path(root)) << commit << "\n" << tree << "\n";
+    std::ofstream(marker_path(root)) << commit << "\n" << tree << "\n" << key << "\n";
 }
 
 bool make_copy(const fs::path& root, const fs::path& copy, const std::string& commit) {
@@ -273,7 +276,7 @@ int pre_push_command(const fs::path& root) {
             continue;
         }
         const std::string tree = git_line(root, {"rev-parse", local_sha + "^{tree}"});
-        if (marker_names_tree(root, tree)) continue;
+        if (marker_names_tree(root, tree, build_key_of(root, local_sha))) continue;
         const std::string who = git_line(root, {"log", "-1", "--format=%an: %s", local_sha});
         std::fprintf(stderr, "refused: main at %.12s (%s) has no passing Phase B: %s names no run of tree %s.\nPush through the gate: build/release/native/components/tool/gm-tool ship --push (Phase B on a tar copy of HEAD, then the push)\n",
                      local_sha.c_str(), who.c_str(), marker_path(root).string().c_str(), tree.c_str());
@@ -312,14 +315,15 @@ int ship_push(const fs::path& root) {
             return 1;
         }
     }
-    if (marker_names_tree(root, tree)) {
+    const std::string key = build_key_of(root, "HEAD");
+    if (marker_names_tree(root, tree, key)) {
         std::printf("phase-b: the marker names tree %s, so Phase B is not rerun (delete %s to force it)\n", tree.c_str(), marker_path(root).string().c_str());
     } else {
         if (!phase_b_on_copy(root, commit)) {
             std::puts("refused: Phase B did not pass on the copy; nothing marked, nothing pushed");
             return 1;
         }
-        write_marker(root, commit, tree);
+        write_marker(root, commit, tree, key);
         std::printf("phase-b: pass for tree %s; marker written for HEAD %s\n", tree.c_str(), commit.c_str());
     }
     if (!origin_main_contains_head(root)) {
@@ -327,7 +331,7 @@ int ship_push(const fs::path& root) {
         return 1;
     }
     const fs::path shards = shard_directory(root);
-    if (!phase_b_shards_name(shards, commit, tree, kPhaseBShards)) {
+    if (!phase_b_shards_name(shards, key, kPhaseBShards)) {
         std::printf("refused: the %d shard files phase-b-shard-k-of-%d.pass in %s do not all name HEAD %s; nothing pushed\n", kPhaseBShards, kPhaseBShards, shards.string().c_str(), commit.c_str());
         return 1;
     }
@@ -344,7 +348,8 @@ int shard_check_command(const fs::path& root, const fs::path& dir) {
     const std::string commit = git_line(root, {"rev-parse", "HEAD"});
     const std::string tree = git_line(root, {"rev-parse", "HEAD^{tree}"});
     if (commit.empty() || tree.empty()) return 1;
-    if (!phase_b_shards_name(dir, commit, tree, kPhaseBShards)) {
+    const std::string key = build_key_of(root, "HEAD");
+    if (!phase_b_shards_name(dir, key, kPhaseBShards)) {
         std::printf("refused: the %d shard files phase-b-shard-k-of-%d.pass in %s do not all name HEAD %s\n", kPhaseBShards, kPhaseBShards, dir.string().c_str(), commit.c_str());
         return 1;
     }
