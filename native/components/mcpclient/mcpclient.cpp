@@ -43,7 +43,9 @@ std::string identifier_of(const std::string& text) {
 }
 
 std::string verb_name(const std::string& server, const std::string& tool) {
-    const std::string name = identifier_of(server) + "_" + identifier_of(tool);
+    const std::string prefix = identifier_of(server) + "_";
+    const std::string own = identifier_of(tool);
+    const std::string name = own.starts_with(prefix) ? own : prefix + own;
     return !name.empty() && name[0] >= '0' && name[0] <= '9' ? "mcp_" + name : name;
 }
 

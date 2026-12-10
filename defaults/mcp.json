@@ -2,18 +2,47 @@
   "mcpServers": {
     "playwriter": {
       "command": "node",
-      "args": ["${HOME}/.gmnew/pw/bin/playwriter-project"],
-      "env": {"PLAYWRITER_TELEMETRY": "0"},
+      "args": [
+        "${HOME}/.gmnew/pw/bin/playwriter-project"
+      ],
+      "env": {
+        "PLAYWRITER_TELEMETRY": "0"
+      },
       "envDefaults": {
         "PLAYWRITER_BROWSER_PATH": "/usr/bin/chromium",
         "PLAYWRITER_IDLE_MS": "28800000",
         "PLAYWRITER_RESTORE_SESSION": "1",
         "PLAYWRITER_CHROMIUM_ARGS": "[\"--enable-unsafe-webgpu\",\"--enable-features=Vulkan\"]"
       },
-      "ignore": [".playwriter/"],
-      "deny": ["reset"],
+      "ignore": [
+        ".playwriter/"
+      ],
+      "deny": [
+        "reset"
+      ],
       "lazy": true,
       "releaseAtRunEnd": false,
+      "timeoutMs": 300000,
+      "startupTimeoutMs": 600000
+    },
+    "hyperagent": {
+      "command": "/data/workspace/hyperagent/scripts/hyperagent-mcp.sh",
+      "args": [],
+      "env": {
+        "MCP_TIMEOUT": "60000",
+        "MCP_TOOL_TIMEOUT": "14400000"
+      },
+      "lazy": true,
+      "timeoutMs": 300000,
+      "startupTimeoutMs": 600000
+    },
+    "wc3": {
+      "command": "node",
+      "args": [
+        "/workspace/hy3d/.inspect/warcraft-3-mcp-server/dist/index.js"
+      ],
+      "env": {},
+      "lazy": true,
       "timeoutMs": 300000,
       "startupTimeoutMs": 600000
     }
