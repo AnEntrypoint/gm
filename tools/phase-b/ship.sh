@@ -54,7 +54,7 @@ if [ -n "$GM_SHIP_CCACHE" ]; then
   export CCACHE_BASEDIR="$PWD" CCACHE_NOHASHDIR=1
   CCACHE_ARGS="-DCMAKE_C_COMPILER_LAUNCHER=$GM_SHIP_CCACHE -DCMAKE_CXX_COMPILER_LAUNCHER=$GM_SHIP_CCACHE"
 fi
-GATE_TREE=$TREE-build part gm-ship-build sh -c "cmake --preset release -B $BUILD -DGMNEW_VERSION=$TREE-1 -DGMNEW_EDGEJS_DIR=$GMNEW_EDGEJS_DIR $CCACHE_ARGS && cmake --build $BUILD -j3"
+GATE_TREE=$TREE-build part gm-ship-build sh -c "cmake --preset release -B $BUILD -DGMNEW_VERSION=$TREE-1 -DGMNEW_EDGEJS_DIR=$GMNEW_EDGEJS_DIR $CCACHE_ARGS && cmake --build $BUILD -j${GM_BUILD_JOBS:-8}"
 PW_SOURCE=$(readlink -f "$HOME/.gmnew/pw" 2>/dev/null)
 [ -d "$PW_SOURCE/.git" ] || PW_SOURCE=/workspace/tools/gm/.gmnew/pw
 GATE_TREE=$TREE-timing GATE_EXCLUSIVE=1 part gm-ship-timing bash -o pipefail -c "HOME=$SCRATCH/ship-timing-home GMNEW_PLAYWRITER_SOURCE=$PW_SOURCE $BUILD/native/components/host/gm install --local $BUILD --source . 2>&1 | tee $SCRATCH/ship-timing-install.log || exit 1; HOME=$SCRATCH/ship-timing-home GMNEW_AUTO_UPDATE=0 $BUILD/native/components/tool/gm-tool check $BUILD/native/components/host/gm $TIMING"
