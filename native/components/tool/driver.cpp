@@ -151,13 +151,16 @@ std::map<std::string, std::string> tree_state(const fs::path& root) {
     return state;
 }
 
-std::string fingerprint(const fs::path& root, const fs::path& gm, const fs::path& tool) {
+std::string resume_fingerprint(const fs::path& root) {
     Fnv fnv;
-    fnv.add(gm.string() + "=" + stat_of(gm) + "\n");
-    fnv.add(tool.string() + "=" + stat_of(tool) + "\n");
     fnv.add(git_output(root, {"rev-parse", "HEAD^{tree}"}).value_or("no-tree"));
-    fnv.add(git_output(root, {"status", "--porcelain", "--untracked-files=no"}).value_or("no-status"));
+    fnv.add(git_output(root, {"diff", "HEAD", "--no-color"}).value_or("no-diff"));
     return fnv.hex();
+}
+
+fs::path resume_dir(const fs::path& build) {
+    const char* given = std::getenv("GM_PHASE_B_RESUME_DIR");
+    return given != nullptr && *given != '\0' ? fs::path(given) : build;
 }
 
 std::map<std::string, std::string> read_pairs(const fs::path& path) {
@@ -256,7 +259,7 @@ public:
     Driver(fs::path root, fs::path build, std::string gm)
         : root_(std::move(root)), build_(std::move(build)), gm_(std::move(gm)),
           tool_(build_ / "native" / "components" / "tool" / "gm-tool"), logs_(build_ / "phase-b-logs"),
-          cache_path_(build_ / ("phase-b-cache" + shard_suffix() + ".txt")), durations_path_(build_ / ("phase-b-durations" + shard_suffix() + ".txt")),
+          cache_path_(resume_dir(build_) / ("phase-b-cache" + shard_suffix() + ".txt")), durations_path_(build_ / ("phase-b-durations" + shard_suffix() + ".txt")),
           marker_("phaseb-" + std::to_string(::getpid()) + "-" + std::to_string(Clock::now().time_since_epoch().count())), began_(Clock::now()) {}
 
     int run() {
@@ -282,7 +285,7 @@ public:
         const char* mutations_env = std::getenv("GM_CHECK_MUTATIONS");
         const bool mutations = mutations_env != nullptr && std::string(mutations_env) == "1";
 
-        const std::string fp = fingerprint(root_, gm_, tool_);
+        const std::string fp = resume_fingerprint(root_);
         say("phase-b: fingerprint inputs at start: gm " + stat_of(gm_) + ", tool " + stat_of(tool_) + ", status bytes " + std::to_string(git_output(root_, {"status", "--porcelain", "--untracked-files=no"}).value_or("").size()));
         std::vector<Job> pool;
         std::vector<Job> exclusive;
@@ -329,7 +332,7 @@ public:
         cache_.erase(kMutations);
         write_pairs(cache_path_, cache_);
         const auto read_back = read_pairs(cache_path_);
-        const std::string fp_after = fingerprint(root_, gm_, tool_);
+        const std::string fp_after = resume_fingerprint(root_);
         say("phase-b: fingerprint inputs after the run: gm " + stat_of(gm_) + ", tool " + stat_of(tool_) + ", status bytes " + std::to_string(git_output(root_, {"status", "--porcelain", "--untracked-files=no"}).value_or("").size()));
         std::vector<std::string> unstable;
         std::vector<std::string> expected = passed_;
@@ -448,9 +451,11 @@ private:
                 } else if (!job.key.empty()) {
                     cache_[job.name] = job.key;
                     passed_.push_back(job.name);
+                    write_pairs(cache_path_, cache_);
                 }
             } else {
                 cache_.erase(job.name);
+                write_pairs(cache_path_, cache_);
                 failures_.push_back(job.name);
                 if (errored && !halted_.exchange(true)) halt_reason_ = job.name + " reported an error (exit 2, no verdict): " + text.substr(0, text.find('\n'));
             }

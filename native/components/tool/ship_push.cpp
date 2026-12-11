@@ -141,6 +141,9 @@ bool phase_b_on_copy(const fs::path& root, const std::string& commit) {
         return false;
     }
     carry_durations(root, copy);
+    std::error_code resume_ec;
+    fs::create_directories(root / "build" / "release", resume_ec);
+    setenv("GM_PHASE_B_RESUME_DIR", (root / "build" / "release").string().c_str(), 1);
     bool ok = false;
     if (seamed) {
         const auto outcome = run_in(copy, {"sh", "-c", seam});
