@@ -69,6 +69,8 @@ inline std::string iso_now() {
 }
 
 bool is_row_verb(std::string_view name);
+bool is_ephemeral_verb(std::string_view name);
+json::Value ephemeral_call(std::string_view name, const json::Value& args, const std::filesystem::path& workspace, LockedLog& log);
 const std::vector<VerbInfo>& row_verbs();
 json::Value row_call(std::string_view name, const json::Value& args, const std::filesystem::path& workspace, LockedLog& log);
 json::Value wiki_call(std::string_view name, const json::Value& args, const std::filesystem::path& workspace, LockedLog& log);

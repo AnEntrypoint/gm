@@ -1,5 +1,6 @@
 #pragma once
 
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -27,5 +28,8 @@ public:
         return reply;
     }
 };
+
+
+std::vector<std::string> ephemeral_unmarked(const std::filesystem::path& workspace, const std::string& run);
 
 }

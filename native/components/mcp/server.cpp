@@ -2661,6 +2661,14 @@ struct Server::State {
                 documented_all = documented_all && std::any_of(open.begin(), open.end(), [&](const Row& row) { return row.id == id; });
             }
         }
+        {
+            const auto leftover = ephemeral_unmarked(options.workspace, s().run_dir.filename().string());
+            if (!leftover.empty()) {
+                std::string names;
+                for (std::size_t i = 0; i < leftover.size(); ++i) names += (i == 0 ? "" : ", ") + leftover[i];
+                return refuse("finish", args, std::to_string(leftover.size()) + " unmarked ephemeral asset(s) left in work/ephemeral/: " + names + ". Run gm.tdd_clean, or mark a test to keep with gm.tdd_add({ keep: true }), then finish again");
+            }
+        }
         if (!open.empty() && !documented_all) {
             std::string names;
             for (std::size_t i = 0; i < std::min(open.size(), kRowsNamed); ++i) {
