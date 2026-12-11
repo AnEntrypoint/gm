@@ -12,7 +12,7 @@ runs:
         fi
         case "${{ runner.os }}" in
           Linux) sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build ;;
-          macOS) brew install ninja ;;
+          macOS) brew install ninja || { brew link --overwrite python@3.15 && brew install ninja; } ;;
           Windows) choco install ninja -y --no-progress ;;
         esac
         ninja --version
