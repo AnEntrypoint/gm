@@ -143,8 +143,11 @@ CheckResult with_started_gate(const std::string& label, const std::vector<std::s
         if (proc::start_time_of(pid) > 0 && fresh(pid)) stopped.push_back(pid);
     }
     kill_processes(stopped);
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
-    const auto survivors = alive_of(stopped);
+    std::vector<long long> survivors = alive_of(stopped);
+    for (int waited = 0; !survivors.empty() && waited < 100; ++waited) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        survivors = alive_of(stopped);
+    }
     if (!survivors.empty()) result.failures.push_back(std::to_string(survivors.size()) + " process(es) started by this check are still alive");
     fs::remove_all(sandbox, ec);
     return result;
