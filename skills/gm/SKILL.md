@@ -16,6 +16,15 @@ The first line of a task names its phase.
 - Phase A: make every change and commit each one locally as it is made, with no push, so a stop loses nothing. For each change, name the file, the row and the witness it needs in your report. Build, test, gate and browser steps wait for Phase B. Finish with a witness that lists the commits and the pending lines.
 - Phase B: run each witness named for this peer in this stretch, fix what fails, rerun only what failed, and push as soon as they are green. Cover only your own lines and do not wait on other peers. Then install or deploy as the project's own instructions say, and check that what now runs is the build you validated.
 
+## Ephemeral TDD
+
+Every run keeps its tests in work/ephemeral/<run>/, a directory the run creates at its start and removes at its end.
+
+- Plan: before any work starts, write one acceptance test per instruction in the task, with gm.tdd_begin({ run }) and gm.tdd_add({ name, body }). A test that fails now and passes when the task is done is the goal.
+- Along the way: add a test for each helper or edge case that helps the work, with gm.tdd_add. Mark a test keep: true only if it belongs in the repository's own test directory.
+- Red then green: gm.tdd_run() runs the area and returns pass or fail for each test. Run it red before the change, make it green, and run it again.
+- House clean at finish: gm.tdd_clean() deletes every asset in the area that is not marked keep and returns the list it removed. finish refuses while an unmarked asset remains in the area and names it.
+
 ## Time
 
 Anything that waits, repeats or blocks is a defect, whatever the work. Each rule is stated once.
