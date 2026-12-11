@@ -3,6 +3,6 @@
 namespace gm {
 
 inline constexpr const char* kPlaywriterRepo = "https://github.com/AnEntrypoint/pw.git";
-inline constexpr const char* kPlaywriterPin = "fd97294";
+inline constexpr const char* kPlaywriterPin = "b6be891";
 
 }
