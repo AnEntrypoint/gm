@@ -26,7 +26,7 @@ namespace {
 
 std::string chromium_binary() {
     if (const char* given = std::getenv("PLAYWRITER_BROWSER_PATH"); given && fs::exists(given)) return given;
-    for (const char* candidate : {"/opt/google/chrome/chrome", "/usr/lib/chromium/chromium.real", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium"}) {
+    for (const char* candidate : {"/data/cache/bin/chromium", "/usr/lib/chromium/chromium.real", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium"}) {
         if (fs::exists(candidate)) return candidate;
     }
     const char* path_env = std::getenv("PATH");
