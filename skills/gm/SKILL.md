@@ -7,7 +7,7 @@ description: Runs a long task as a gm worker. A run starts with next_context, do
 
 Three tools are served: next_context, run_code and finish. The work is done in run_code, and finish ends the run with a witness.
 
-This skill is not in the host Skill tool. Read it once per connection: with ReadMcpResourceTool (server gm, uri `skill://gm/SKILL.md`), with the gm prompt (mcp__gm__gm), or in band as the first verb of the first run_code body, `await gm.read_file({ path: 'skill://gm/SKILL.md' })`, which also clears the gate for the connection. Read it again only after a compaction or a rules notice.
+This skill is served as an MCP resource, not as a host skill. Read it once per connection: with resources/read on `skill://gm/SKILL.md`, with the gm prompt (mcp__gm__gm), or in band as the first verb of the first run_code body, `await gm.read_file({ path: 'skill://gm/SKILL.md' })`, which also clears the gate for the connection. Read it again only after a compaction or a rules notice.
 
 ## Phases
 
