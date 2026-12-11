@@ -46,10 +46,8 @@ CheckResult check_publish_gate(const std::string&) {
     }
     if (gate.empty()) result.failures.push_back("the publish job has no if: gate");
     if (!gate.empty()) {
-        if (gate.find("needs.build.result == 'success'") != std::string::npos)
-            result.failures.push_back("publish still needs every build leg to succeed, so one failed leg stops the manifest: " + gate);
-        if (gate.find("always()") == std::string::npos || gate.find("needs.build.result != 'cancelled'") == std::string::npos || gate.find("needs.build-windows.result != 'cancelled'") == std::string::npos)
-            result.failures.push_back("publish does not run after a failed build leg: " + gate);
+        if (gate.find("needs.build.result == 'success'") == std::string::npos || gate.find("needs.build-windows.result == 'success'") == std::string::npos)
+            result.failures.push_back("publish does not require every build leg to succeed, so a failed or cancelled leg could publish a partial latest: " + gate);
     }
     bool fail_fast_off = false;
     for (std::size_t i = build; build != lines.size() && publish != lines.size() && i < publish; ++i) {
@@ -57,7 +55,7 @@ CheckResult check_publish_gate(const std::string&) {
     }
     if (!fail_fast_off) result.failures.push_back("the build matrix does not set fail-fast: false, so one failed leg cancels the others");
     const auto wall = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
-    result.summary = "publish runs after a failed build leg (gate: " + gate + "), and the build matrix keeps its other legs (fail-fast: false) (wall " + std::to_string(wall) + " ms)";
+    result.summary = "publish runs only after every build leg succeeded (gate: " + gate + "), and the build matrix keeps its other legs (fail-fast: false) (wall " + std::to_string(wall) + " ms)";
     return result;
 }
 
