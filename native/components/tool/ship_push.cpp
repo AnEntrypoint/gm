@@ -127,6 +127,14 @@ std::vector<std::string> copy_cache_arguments(const fs::path& copy) {
 #endif
 }
 
+void set_process_env(const char* name, const std::string& value) {
+#if defined(_WIN32)
+    _putenv_s(name, value.c_str());
+#else
+    setenv(name, value.c_str(), 1);
+#endif
+}
+
 bool phase_b_on_copy(const fs::path& root, const std::string& commit) {
     const char* seam = std::getenv("GM_SHIP_PHASE_B");
     const bool seamed = seam != nullptr && *seam != '\0';
@@ -143,7 +151,7 @@ bool phase_b_on_copy(const fs::path& root, const std::string& commit) {
     carry_durations(root, copy);
     std::error_code resume_ec;
     fs::create_directories(root / "build" / "release", resume_ec);
-    setenv("GM_PHASE_B_RESUME_DIR", (root / "build" / "release").string().c_str(), 1);
+    set_process_env("GM_PHASE_B_RESUME_DIR", (root / "build" / "release").string());
     bool ok = false;
     if (seamed) {
         const auto outcome = run_in(copy, {"sh", "-c", seam});
