@@ -187,6 +187,8 @@ std::optional<json::Value> repo_at(const json::Value& args, const fs::path& work
     const json::Value* cwd = args.find("cwd");
     if (cwd == nullptr || cwd->is_null()) {
         dir = workspace;
+        const auto inside = git_in(dir, {"rev-parse", "--show-toplevel"});
+        if (!inside.ok) return fail("the workspace " + dir.string() + " is not inside a git repository");
         return std::nullopt;
     }
     if (!cwd->is_string() || cwd->as_string().empty()) return fail("cwd must be a non-empty path");
