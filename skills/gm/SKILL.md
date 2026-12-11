@@ -25,6 +25,16 @@ Every run keeps its tests in work/ephemeral/<run>/, a directory the run creates 
 - Red then green: gm.tdd_run() runs the area and returns pass or fail for each test. Run it red before the change, make it green, and run it again.
 - House clean at finish: gm.tdd_clean() deletes every asset in the area that is not marked keep and returns the list it removed. finish refuses while an unmarked asset remains in the area and names it.
 
+### Phase bodies (one run_code per phase)
+
+A run uses one run_code body per phase. Each body does its whole phase in code and returns what the next decision needs.
+
+- Plan: `await gm.tdd_begin({}); for (const t of data.tests) await gm.tdd_add({ name: t.name, body: t.body }); return (await gm.tdd_run({})).output;`
+- Red: `const r = await gm.tdd_run({}); return r.output;` then one fix pass, then green with the same body.
+- House clean: `const c = await gm.tdd_clean({}); return c.output;`, then finish.
+
+The step count of a run (its run_code calls) is in its run log; a run stays at or below one call per phase plus the reads it needs.
+
 ## Time
 
 Anything that waits, repeats or blocks is a defect, whatever the work. Each rule is stated once.
