@@ -2,6 +2,7 @@
 #include "support.hpp"
 #if !defined(_WIN32)
 
+#include <algorithm>
 #include <arpa/inet.h>
 #include <chrono>
 #include <csignal>
@@ -42,6 +43,12 @@ std::string chromium_binary() {
 long long pid_after(const std::string& text, const std::string& label) {
     std::smatch found;
     return std::regex_search(text, found, std::regex(label + " ([0-9]+)")) ? std::stoll(found[1].str()) : 0;
+}
+
+bool owned_by_sandbox(long long pid, const fs::path& sandbox) {
+    if (pid <= 0) return false;
+    const auto mine = processes_mentioning(sandbox.string());
+    return std::find(mine.begin(), mine.end(), pid) != mine.end();
 }
 
 struct StartedGate {
@@ -124,6 +131,8 @@ CheckResult with_started_gate(const std::string& label, const std::vector<std::s
         if (gate.browser_pid != 0) roots.push_back(gate.browser_pid);
         if (gate.gate_pid == 0 || gate.port == 0 || gate.browser_pid == 0 || gate.browser_started <= 0) {
             result.failures.push_back("the status of the started gate names no gate pid, port or browser pid: " + gate.status.substr(0, 300));
+        } else if (!owned_by_sandbox(gate.browser_pid, sandbox)) {
+            result.failures.push_back("the started gate runs browser pid " + std::to_string(gate.browser_pid) + ", which is not in this check's workspace " + sandbox.string() + ": " + gate.status.substr(0, 300));
         } else {
             body(gate, context, result);
         }
@@ -243,6 +252,7 @@ CheckResult check_gate_handoff(const std::string&) {
             const StartedGate now = gate_of(context, launcher);
             if (!gone_within(previous_gate, previous_started, 15000)) result.failures.push_back(std::string(step) + ": the previous gate (pid " + std::to_string(previous_gate) + ") is still running");
             if (now.gate_pid == 0 || now.gate_pid == previous_gate) result.failures.push_back(std::string(step) + ": no new gate took over: " + now.status.substr(0, 300));
+            if (now.browser_pid != 0 && !owned_by_sandbox(now.browser_pid, context.sandbox)) result.failures.push_back(std::string(step) + ": the gate runs browser pid " + std::to_string(now.browser_pid) + " from outside this check's workspace: " + now.status.substr(0, 300));
             if (now.browser_pid != browser || proc::start_time_of(browser) != browser_started) result.failures.push_back(std::string(step) + ": the browser (pid " + std::to_string(browser) + ") was not the one the new gate runs: " + now.status.substr(0, 300));
             steps.push_back(step);
             return now;
