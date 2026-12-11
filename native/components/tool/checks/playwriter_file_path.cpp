@@ -15,6 +15,15 @@ namespace {
 
 namespace fs = std::filesystem;
 
+struct BrowserGuard {
+    fs::path sandbox;
+    ~BrowserGuard() {
+        std::vector<long long> stray;
+        for (const long long pid : process_tree(processes_mentioning(sandbox.string()))) stray.push_back(pid);
+        kill_processes(stray);
+    }
+};
+
 std::string chromium_path() {
     if (const char* given = std::getenv("PLAYWRITER_BROWSER_PATH"); given && fs::exists(given)) return given;
     const char* path_env = std::getenv("PATH");
@@ -52,6 +61,7 @@ CheckResult check_playwriter_file_path(const std::string& binary) {
         return result;
     }
     {
+        BrowserGuard browsers{sandbox};
         std::ofstream(workspace / "page-script.js") << "return 'file-script-' + (40 + 2);";
         Session session(binary, workspace, sandbox, 180000, false, {}, {{"PLAYWRITER_BROWSER_PATH", chromium}, {"PLAYWRITER_NO_SANDBOX", "1"}});
         if (!session.started()) {
