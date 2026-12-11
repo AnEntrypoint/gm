@@ -93,7 +93,7 @@ CLOSED --next atom------------------------------------> COMPILED
 ## Children (dispatch these)
 
 - `polaris-goal-compiler` -- compile the goal into atoms, gates, claim ceilings.
-- `fifth-dimension-engine` -- shoot a complex atom into a structured route. Served as `skill://fifth-dimension-engine/SKILL.md` with its `references/`; read it with ReadMcpResourceTool (server gm).
+- `fifth-dimension-engine` -- shoot a complex atom into a structured route. Served as `skill://fifth-dimension-engine/SKILL.md` with its `references/`; read it with resources/read.
 - `wfgy-method` -- hold drift control across every state.
 
 For the full DAG, integration workflows, and mismatch detection, see the upstream Polaris skills guide.
