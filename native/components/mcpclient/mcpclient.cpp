@@ -91,11 +91,13 @@ namespace {
 
 constexpr std::uint64_t RETRY_FIRST_MS = 2000;
 constexpr std::uint64_t RETRY_CAP_MS = 60000;
+constexpr std::uint64_t MISSING_COMMAND_ATTEMPTS = 3;
 
 struct Health {
     std::string error;
     std::uint64_t attempts = 0;
     std::chrono::steady_clock::time_point next_attempt;
+    bool gave_up = false;
 };
 
 std::chrono::milliseconds retry_delay(std::uint64_t attempts) {
@@ -110,6 +112,7 @@ std::int64_t remaining_ms(const Health& entry) {
 }
 
 std::string down_text(const std::string& server, const Health& entry) {
+    if (entry.gave_up) return "MCP server " + server + " is not running: " + entry.error + "; gm stopped retrying after " + std::to_string(entry.attempts) + " attempts, so it stays down until gm restarts";
     return "MCP server " + server + " is not running: " + entry.error + "; gm retries it, the next try in " + std::to_string(remaining_ms(entry)) + " ms";
 }
 
@@ -212,6 +215,10 @@ struct McpVerbs::Impl {
             Health& entry = health.at(name);
             entry.error = *error;
             entry.attempts += 1;
+            if (client->spawn_failed() && entry.attempts >= MISSING_COMMAND_ATTEMPTS) {
+                entry.gave_up = true;
+                return;
+            }
             entry.next_attempt = std::chrono::steady_clock::now() + retry_delay(entry.attempts);
         }
     }
@@ -231,7 +238,7 @@ struct McpVerbs::Impl {
             std::lock_guard lock(mutex);
             const auto found = health.find(server);
             if (found != health.end()) {
-                if (remaining_ms(found->second) > 0) {
+                if (found->second.gave_up || remaining_ms(found->second) > 0) {
                     json::Value reply;
                     reply.set("ok", false).set("error", down_text(server, found->second));
                     return reply;
@@ -347,7 +354,7 @@ json::Value McpVerbs::health() const {
     json::Value rows{json::Array{}};
     for (const auto& [server, entry] : impl_->health) {
         json::Value row;
-        row.set("server", server).set("state", "down").set("error", entry.error).set("attempts", entry.attempts).set("retryInMs", static_cast<std::uint64_t>(remaining_ms(entry)));
+        row.set("server", server).set("state", "down").set("error", entry.error).set("attempts", entry.attempts).set("retryInMs", static_cast<std::uint64_t>(entry.gave_up ? 0 : remaining_ms(entry)));
         rows.push(row);
     }
     return rows;
