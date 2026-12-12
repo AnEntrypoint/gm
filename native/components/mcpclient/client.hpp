@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -29,6 +30,7 @@ public:
     json::Value call_tool(const std::string& tool, const json::Value& args, bool single_attempt = false);
     void preload_tools(std::vector<json::Value> tools);
     bool preloaded() const { return preloaded_; }
+    bool spawn_failed() const { return spawn_failed_; }
     void stop();
     bool release(const std::string& reason);
 
@@ -39,6 +41,7 @@ private:
     mutable std::mutex tools_mutex_;
     std::vector<json::Value> tools_;
     bool preloaded_ = false;
+    std::atomic<bool> spawn_failed_{false};
 };
 
 }

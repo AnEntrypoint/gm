@@ -241,7 +241,7 @@ void ignore_workspace(Core& core) {
     }
 }
 
-std::shared_ptr<Session> spawn(const std::shared_ptr<Core>& core, std::string& error) {
+std::shared_ptr<Session> spawn(const std::shared_ptr<Core>& core, std::string& error, bool& could_not_start) {
     proc::SpawnOptions options(core->spec.cwd);
     options.own_group = true;
     options.capture_stderr = true;
@@ -255,6 +255,7 @@ std::shared_ptr<Session> spawn(const std::shared_ptr<Core>& core, std::string& e
     options.env.emplace_back(DEPTH_VARIABLE, std::to_string(core->depth + 1));
     auto spawned = proc::Child::spawn(launch_argv(core->spec), options);
     if (!spawned) {
+        could_not_start = true;
         error = "MCP server " + core->spec.name + " could not start: " + spawned.error();
         return nullptr;
     }
@@ -357,7 +358,9 @@ std::optional<std::string> StdioClient::connect(bool again, bool single_attempt)
     std::vector<std::string> attempts;
     for (int attempt = 1;; attempt += 1) {
         std::string error;
-        const std::shared_ptr<Session> session = spawn(core_, error);
+        bool could_not_start = false;
+        const std::shared_ptr<Session> session = spawn(core_, error, could_not_start);
+        spawn_failed_ = could_not_start;
         std::vector<json::Value> tools;
         const std::optional<std::string> problem = session ? handshake(core_, session, again, tools) : std::optional<std::string>(error);
         if (!problem) {

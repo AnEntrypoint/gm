@@ -24,27 +24,6 @@
       "releaseAtRunEnd": false,
       "timeoutMs": 300000,
       "startupTimeoutMs": 600000
-    },
-    "hyperagent": {
-      "command": "/data/workspace/hyperagent/scripts/hyperagent-mcp.sh",
-      "args": [],
-      "env": {
-        "MCP_TIMEOUT": "60000",
-        "MCP_TOOL_TIMEOUT": "14400000"
-      },
-      "lazy": true,
-      "timeoutMs": 300000,
-      "startupTimeoutMs": 600000
-    },
-    "wc3": {
-      "command": "node",
-      "args": [
-        "/workspace/hy3d/.inspect/warcraft-3-mcp-server/dist/index.js"
-      ],
-      "env": {},
-      "lazy": true,
-      "timeoutMs": 300000,
-      "startupTimeoutMs": 600000
     }
   }
 }
