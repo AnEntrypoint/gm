@@ -1,0 +1,26 @@
+# gm reply shapes: inventory
+
+Stage 1 of specs/response-diet.md (hyperagent). Measured on 2026-12-12 from real calls to the built worker (gm-core worker, one session per shape, fresh scratch workspace, skill read first, no finish in the same batch). Sizes are the whole JSON-RPC reply line; depth counts nested objects and arrays from the reply root.
+
+| shape id | transport | size now (bytes) | depth now | what is in it | readers |
+|---|---|---|---|---|---|
+| initialize | initialize | 2005 | 5 | protocolVersion, capabilities, instructions, serverInfo | MCP clients |
+| next_context | tools/call next_context | 3365 | 5 | ok, step, run, stepsLeft, maxSteps, rules, task, taskNotice, witness, prefixSha, total, pendingCommands, events, query, remaining, tabs, in content[0] text as JSON | server.cpp; next_context_record, parity_contract checks; skills/gm/SKILL.md |
+| skill read | resources/read skill://gm/SKILL.md | 16587 | 4 | contents[0].text with the whole skill, ttlMs, cacheScope | every session (gate) |
+| run_code value | tools/call run_code, body returns a value | 437 | 4 | structuredContent ok, output (a header line), truncated, complete, loads, actionSeq; the value is in content[1] text | server.cpp, compact.cpp; run_shell_shape, mcp_conformance checks; agents |
+| run_code verb write and read | run_code body calls gm.write_file then gm.read_file | 409 | 4 | same envelope as run_code value | same |
+| run_code shell | run_code body returns gm.run_shell | 563 | 4 | output is a verb result: output.output holds {ok, exitCode, signal, output, launcher, truncated, complete}; the envelope wraps it again | run_shell_shape, run_shell_dump_cd_hint, run_shell_script_hint checks |
+| run_code stat | run_code body returns gm.stat_file | 532 | 4 | output.output holds the JSON text of the stat as a string (double-encoded) | stat callers in skills |
+| finish | tools/call finish | 411 | 4 | ok, finished, output, browser {ok, closedPages, skipped} | server.cpp; finish checks |
+| events | notifications/message from a run | 61 to 65 | 1 to 2 | a notification line, one per event | agents |
+
+## Findings
+
+- A verb result inside run_code is wrapped twice: output.output holds the verb's own {ok, output}. The shell and stat rows show it.
+- stat_file returns its JSON as a string inside output, so a reader parses twice.
+- next_context repeats rules and task on every step; rules is 1 KB or more of the skill text.
+- actionSeq has 3 readers, loads has 2, pendingEvents, pendingCommands and stepsLeft have several each. A field with a reader stays; the fields with no reader are the ones stage 3 may remove.
+
+## Ceilings for stage 3
+
+Each shape above stays at or under its size here, and at depth 1 for the value of a verb. A change that makes a reply larger or deeper than its row fails review.
