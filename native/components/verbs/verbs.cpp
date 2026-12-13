@@ -616,7 +616,6 @@ struct CoreVerbs::Impl {
     json::Value stat_file(const json::Value& args) {
         auto at = locate(args.find("path"));
         if (!at) return refusal("path must be a non-empty string");
-        json::Value info;
 #if defined(_WIN32)
         std::error_code ec;
         auto status = std::filesystem::status(*at, ec);
@@ -642,12 +641,11 @@ struct CoreVerbs::Impl {
         std::int64_t millis = raw.st_mtim.tv_nsec / 1000000;
 #endif
 #endif
-        info.set("type", directory ? "dir" : regular ? "file" : "other");
-        info.set("size", size);
-        info.set("mtime", time_iso(seconds, millis));
         json::Value reply;
         reply.set("ok", true);
-        reply.set("output", json::dump(info));
+        reply.set("type", directory ? "dir" : regular ? "file" : "other");
+        reply.set("size", size);
+        reply.set("mtime", time_iso(seconds, millis));
         return reply;
     }
 
