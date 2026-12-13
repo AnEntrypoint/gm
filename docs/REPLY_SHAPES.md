@@ -21,6 +21,7 @@ Stage 1 of specs/response-diet.md (hyperagent). Measured on 2026-12-12 from real
 - The shell reply already holds the verb result once (588 bytes, re-measured; the earlier double-wrap note did not reproduce). stat_file returned its JSON as a string inside output; it now returns an object (559 -> 499 bytes).
 - next_context sent rules and task on every step (the step after an event: 3408 bytes, now 1841). They are sent only when they changed, or with full: true, and a field equal to the last reply is listed in same. Rules are 1 KB or more of the skill text.
 - actionSeq has 3 readers, loads has 2, pendingEvents, pendingCommands and stepsLeft have several each. A field with a reader stays; the fields with no reader are the ones stage 3 may remove.
+- Stage 2 item 4 (grep of skills/, checks and leaves for each field): no field lacks a reader, so none was removed. taskNotice has no checker or skill reader, but it is the only text that says how to read a long task or that none is set, so it stays. remaining lists the open rows, parked rows and active jobs that finish refuses on, so it stays.
 
 ## Ceilings for stage 3
 
