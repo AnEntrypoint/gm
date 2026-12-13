@@ -195,6 +195,17 @@ inline std::string stage_install(const fs::path& host, const fs::path& repo, con
     return {};
 }
 
+inline std::string stage_versioned_install(const fs::path& host, const fs::path& repo, const fs::path& install, const std::string& stamp) {
+    const fs::path version = install / "versions" / stamp;
+    const std::string error = stage_install(host, repo, version);
+    if (!error.empty()) return error;
+    std::error_code ec;
+    fs::remove(install / "current", ec);
+    fs::create_directory_symlink(fs::path("versions") / stamp, install / "current", ec);
+    if (ec) return "could not link current to " + stamp + ": " + ec.message();
+    return {};
+}
+
 inline std::string first_word(const std::string& text) {
     const auto start = text.find_first_not_of(" \t\r\n");
     if (start == std::string::npos) return {};

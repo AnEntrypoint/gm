@@ -52,7 +52,7 @@ CheckResult check_update_checked(const std::string& binary) {
     const std::string offered = "ffff444-5";
     std::error_code ec;
     for (const fs::path& dir : {published, install, home, workspace}) fs::create_directories(dir, ec);
-    if (const std::string error = support::stage_install(host, repo, install); !error.empty()) {
+    if (const std::string error = support::stage_versioned_install(host, repo, install, version); !error.empty()) {
         result.failures.push_back(error);
         fs::remove_all(scratch, ec);
         return result;
@@ -71,7 +71,7 @@ CheckResult check_update_checked(const std::string& binary) {
     const std::string expected = "update checked: current is " + version + ", manifest is " + offered;
     const auto cycle = [&](const fs::path& run_dir) {
         std::string log;
-        Session session(std::vector<std::string>{"env", "-u", "GMNEW_AUTO_UPDATE", "GMNEW_UPDATE_URL=" + manifest_url, (install / "gm").string(), "serve",
+        Session session(std::vector<std::string>{"env", "-u", "GMNEW_AUTO_UPDATE", "GMNEW_UPDATE_URL=" + manifest_url, (install / "current" / "gm").string(), "serve",
                                                  "--workspace", workspace.string(), "--run-dir", run_dir.string(), "--mcp-config", quiet.string()},
                         workspace, home, 120000);
         if (!session.started()) {
