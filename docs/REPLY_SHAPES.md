@@ -5,7 +5,7 @@ Stage 1 of specs/response-diet.md (hyperagent). Measured on 2026-12-12 from real
 | shape id | transport | size now (bytes) | depth now | what is in it | readers |
 |---|---|---|---|---|---|
 | initialize | initialize | 2005 | 5 | protocolVersion, capabilities, instructions, serverInfo | MCP clients |
-| next_context | tools/call next_context | 3365 | 5 | ok, step, run, stepsLeft, maxSteps, rules, task, taskNotice, witness, prefixSha, total, pendingCommands, events, query, remaining, tabs, in content[0] text as JSON | server.cpp; next_context_record, parity_contract checks; skills/gm/SKILL.md |
+| next_context | tools/call next_context, the step after an event | 1841 | 5 | ok, step, run, stepsLeft, maxSteps, witness, prefixSha, total, pendingCommands, events, query, remaining, tabs, same (the volatile fields equal to the last reply); rules and task only when they changed, or in full with full: true (3795 bytes, was 3408 for the same step before stage 2 item 2); in content[0] text as JSON | server.cpp; next_context_record, parity_contract, turn_economy, next_context_same checks; skills/gm/SKILL.md |
 | skill read | resources/read skill://gm/SKILL.md | 16587 | 4 | contents[0].text with the whole skill, ttlMs, cacheScope | every session (gate) |
 | skill read repeat | resources/read of the gm skill again on the same connection, no compaction or rules signal pending | 417 | 4 | contents[0].text is the short already-loaded reply: the sha256, the size and when to read again; a repeat gm.read_file of the skill in band gets the same text | every session (gate) |
 | run_code value | tools/call run_code, body returns a value | 437 | 4 | structuredContent ok, output (a header line), truncated, complete, loads, actionSeq; the value is in content[1] text | server.cpp, compact.cpp; run_shell_shape, mcp_conformance checks; agents |
@@ -20,7 +20,7 @@ Stage 1 of specs/response-diet.md (hyperagent). Measured on 2026-12-12 from real
 - A repeat read of the gm skill on one connection is the short reply (417 bytes, was 16587), until a compaction (next_context full: true) or a rules signal makes the next read full again. In a measured run 120 reads of one sha were logged, 119 of them in band.
 - A verb result inside run_code is wrapped twice: output.output holds the verb's own {ok, output}. The shell and stat rows show it.
 - stat_file returns its JSON as a string inside output, so a reader parses twice.
-- next_context repeats rules and task on every step; rules is 1 KB or more of the skill text.
+- next_context sent rules and task on every step (the step after an event: 3408 bytes, now 1841). They are sent only when they changed, or with full: true, and a field equal to the last reply is listed in same. Rules are 1 KB or more of the skill text.
 - actionSeq has 3 readers, loads has 2, pendingEvents, pendingCommands and stepsLeft have several each. A field with a reader stays; the fields with no reader are the ones stage 3 may remove.
 
 ## Ceilings for stage 3
