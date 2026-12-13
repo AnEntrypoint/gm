@@ -7,6 +7,7 @@ Stage 1 of specs/response-diet.md (hyperagent). Measured on 2026-12-12 from real
 | initialize | initialize | 2005 | 5 | protocolVersion, capabilities, instructions, serverInfo | MCP clients |
 | next_context | tools/call next_context | 3365 | 5 | ok, step, run, stepsLeft, maxSteps, rules, task, taskNotice, witness, prefixSha, total, pendingCommands, events, query, remaining, tabs, in content[0] text as JSON | server.cpp; next_context_record, parity_contract checks; skills/gm/SKILL.md |
 | skill read | resources/read skill://gm/SKILL.md | 16587 | 4 | contents[0].text with the whole skill, ttlMs, cacheScope | every session (gate) |
+| skill read repeat | resources/read of the gm skill again on the same connection, no compaction or rules signal pending | 417 | 4 | contents[0].text is the short already-loaded reply: the sha256, the size and when to read again; a repeat gm.read_file of the skill in band gets the same text | every session (gate) |
 | run_code value | tools/call run_code, body returns a value | 437 | 4 | structuredContent ok, output (a header line), truncated, complete, loads, actionSeq; the value is in content[1] text | server.cpp, compact.cpp; run_shell_shape, mcp_conformance checks; agents |
 | run_code verb write and read | run_code body calls gm.write_file then gm.read_file | 409 | 4 | same envelope as run_code value | same |
 | run_code shell | run_code body returns gm.run_shell | 563 | 4 | output is a verb result: output.output holds {ok, exitCode, signal, output, launcher, truncated, complete}; the envelope wraps it again | run_shell_shape, run_shell_dump_cd_hint, run_shell_script_hint checks |
@@ -16,6 +17,7 @@ Stage 1 of specs/response-diet.md (hyperagent). Measured on 2026-12-12 from real
 
 ## Findings
 
+- A repeat read of the gm skill on one connection is the short reply (417 bytes, was 16587), until a compaction (next_context full: true) or a rules signal makes the next read full again. In a measured run 120 reads of one sha were logged, 119 of them in band.
 - A verb result inside run_code is wrapped twice: output.output holds the verb's own {ok, output}. The shell and stat rows show it.
 - stat_file returns its JSON as a string inside output, so a reader parses twice.
 - next_context repeats rules and task on every step; rules is 1 KB or more of the skill text.

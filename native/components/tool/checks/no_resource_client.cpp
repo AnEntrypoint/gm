@@ -147,6 +147,7 @@ CheckResult check_no_resource_client(const std::string& binary) {
             if (value_at(read, "result.contents") == nullptr) result.failures.push_back("resources/read of the skill returned no contents: " + json::dump(read).substr(0, 200));
             const json::Value ran = tool_json(client, "run_code", json::Object{{"body", kSample}});
             if (!flag(ran, "ok", true) || !contains_text(ran, "tool-only client")) result.failures.push_back("run_code after resources/read did not run: " + json::dump(ran).substr(0, 300));
+            tool_json(client, "next_context", json::Object{{"full", true}});
             const json::Value viaVerb = tool_json(client, "run_code", json::Object{{"body", "return (await gm.read_file({ path: 'skill://gm/SKILL.md' })).output.length;"}});
             if (!flag(viaVerb, "ok", true)) result.failures.push_back("gm.read_file of the skill uri failed in a body");
             else if (!output_value(viaVerb).is_number() || output_value(viaVerb).as_number() != static_cast<double>(disk.size())) result.failures.push_back("gm.read_file of the skill uri gave " + json::dump(output_value(viaVerb)) + " in a body; the file has " + std::to_string(disk.size()) + " bytes");

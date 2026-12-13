@@ -747,6 +747,8 @@ struct Server::State {
     std::map<std::string, std::string> file_subscriptions;
     bool monitor_running = false;
     bool gm_skill_read = false;
+    std::string gm_skill_served_digest_;
+    bool gm_skill_full_due_ = false;
     std::string skill_change_;
     std::string skill_refusal_;
     std::optional<std::string> handover_notice_;
@@ -1314,6 +1316,7 @@ struct Server::State {
 
     std::optional<std::string> rules_notice() {
         if (s().ended || s().rules_open.empty()) return std::nullopt;
+        gm_skill_full_due_ = true;
         std::string lines;
         for (const auto& [rule, evidence] : s().rules_open) {
             if (!lines.empty()) lines += "; ";
@@ -2336,6 +2339,7 @@ struct Server::State {
         auto notice = rules_notice();
         auto changed = rules_change(rules);
         if (notice || changed) {
+            gm_skill_full_due_ = true;
             std::string text = notice.value_or("");
             if (changed) text += (text.empty() ? "" : " ") + *changed;
             reply.set("rulesPending", text);
@@ -2462,6 +2466,7 @@ struct Server::State {
                 }
                 const Value* full_arg = args.find("full");
                 const bool full = full_arg != nullptr && full_arg->is_bool() && full_arg->as_bool();
+                if (full) gm_skill_full_due_ = true;
                 if (!full && wait_ms == 0 && corrected.empty() && nothing_changed_since_reply()) {
                     return object()
                         .set("ok", true)
@@ -3028,6 +3033,11 @@ struct Server::State {
         return served->find("text")->as_string();
     }
 
+    static std::string already_loaded_text(const SkillFile& file) {
+        return "skill://gm/SKILL.md is already loaded in this connection (" + file.digest + ", " + std::to_string(file.size) +
+               " bytes, unchanged). Read it again after a compaction (next_context with full: true) or a rulesNotice; that read returns the full text.";
+    }
+
     std::optional<Value> serve_skill_file(const std::string& uri, const std::string& via) {
         auto found = skill_file_of(uri);
         if (!found) return std::nullopt;
@@ -3040,10 +3050,14 @@ struct Server::State {
                                    .set("caller", caller_of_process())
                                    .set("sha", file.digest)
                                    .set("cleared", is_gm ? open_rule_numbers() : array()));
+        const bool repeat = is_gm && file.digest == gm_skill_served_digest_ && !gm_skill_full_due_ && s().rules_open.empty();
         if (is_gm) {
             clear_rules();
             gm_skill_read = true;
+            gm_skill_served_digest_ = file.digest;
+            gm_skill_full_due_ = false;
         }
+        if (repeat) return object().set("uri", file.uri).set("mimeType", file.mime_type).set("text", already_loaded_text(file));
         return object().set("uri", file.uri).set("mimeType", file.mime_type).set("text", file.bytes);
     }
 
