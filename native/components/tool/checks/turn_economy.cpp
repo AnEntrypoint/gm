@@ -185,8 +185,8 @@ CheckResult check_turn_economy(const std::string& binary) {
                 result.failures.push_back("a run_code reply with job events queued has no pendingEvents: pendingEvents " + field(jobs.reply, "pendingEvents"));
 
             const json::Value after_jobs = structured(session, "next_context", json::Object{});
-            if (!flag(after_jobs, "ok", true) || !absent(after_jobs, "unchanged") || !is_string(after_jobs, "rules") || !number_is(after_jobs, "step", 3))
-                result.failures.push_back("next_context with job events pending is not a full step: unchanged " + field(after_jobs, "unchanged") + ", step " + field(after_jobs, "step"));
+            if (!flag(after_jobs, "ok", true) || !absent(after_jobs, "unchanged") || !absent(after_jobs, "rules") || !number_is(after_jobs, "step", 3))
+                result.failures.push_back("next_context with job events pending is not a step 3 with rules unchanged: unchanged " + field(after_jobs, "unchanged") + ", step " + field(after_jobs, "step"));
             const json::Value settled = structured(session, "next_context", json::Object{});
             if (!flag(settled, "unchanged", true))
                 result.failures.push_back("next_context after the events were delivered is not unchanged: unchanged " + field(settled, "unchanged") + ", step " + field(settled, "step"));

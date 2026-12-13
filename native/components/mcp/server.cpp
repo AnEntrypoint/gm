@@ -226,7 +226,7 @@ const std::string kNextContextDescription =
     "step, each once, with an id. Delivery clears an event, so no later step or wait lists it again. Call it at the "
     "start of a run, after a compaction, and when a run_code reply carries pendingEvents; not before every step. A call with nothing new "
     "since the last reply (no pending event, the same rules and task) takes no step and answers unchanged: true in one short line; "
-    "full: true returns every field anyway. A reply lists in same the volatile fields (tabs, pendingCommands, query, witness, prefixSha, total) that equal the last reply, and their last values stand. query_log reaches every event. waitMs, when set, holds this call until an event is pending "
+    "full: true returns every field anyway. A reply lists in same the volatile fields (tabs, pendingCommands, query, witness, prefixSha, total, rules, task) that equal the last reply, and their last values stand. query_log reaches every event. waitMs, when set, holds this call until an event is pending "
     "or that many milliseconds pass, at most 60000. A hold that passes with nothing pending takes no step and "
     "returns progress. child: true makes the call a read by a subagent on this "
     "connection: it takes no step, claims no pending event, and its reply has role child and the owning run. run, "
@@ -2367,7 +2367,7 @@ struct Server::State {
     }
 
     Value changed_fields_only(Value reply, bool full) {
-        static const std::vector<std::string> kVolatile{"tabs", "pendingCommands", "query", "witness", "prefixSha", "total"};
+        static const std::vector<std::string> kVolatile{"tabs", "pendingCommands", "query", "witness", "prefixSha", "total", "rules", "task"};
         Value kept = object();
         Value same = array();
         for (const json::Member& member : reply.as_object()) {
