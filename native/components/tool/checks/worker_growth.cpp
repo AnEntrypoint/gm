@@ -21,7 +21,6 @@ namespace fs = std::filesystem;
 constexpr int kWarm = 100;
 constexpr int kCalls = 250;
 constexpr int kWindows = 3;
-constexpr int kQuietWaitSeconds = 90;
 
 constexpr long long kLimitKb = 2048;
 
@@ -47,14 +46,7 @@ double worker_growth_host_load_per_core() {
 }
 #endif
 
-double wait_for_quiet_host() {
-    double load = worker_growth_host_load_per_core();
-    for (int waited = 0; (load < 0 || load > 0.5) && waited < kQuietWaitSeconds; waited += 5) {
-        std::this_thread::sleep_for(std::chrono::seconds(5));
-        load = worker_growth_host_load_per_core();
-    }
-    return load;
-}
+double wait_for_quiet_host() { return worker_growth_host_load_per_core(); }
 
 CheckResult check_worker_growth(const std::string& binary) {
     CheckResult result;

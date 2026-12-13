@@ -36,16 +36,8 @@ double host_load_per_core() {
 #endif
 
 constexpr double kQuietLoadPerCore = 0.5;
-constexpr int kQuietWaitSeconds = 90;
 
-double wait_for_quiet_host() {
-    double load = host_load_per_core();
-    for (int waited = 0; (load < 0 || load > kQuietLoadPerCore) && waited < kQuietWaitSeconds; waited += 5) {
-        std::this_thread::sleep_for(std::chrono::seconds(5));
-        load = host_load_per_core();
-    }
-    return load;
-}
+double wait_for_quiet_host() { return host_load_per_core(); }
 
 constexpr long long kWindowMs = 4000;
 constexpr long long kSettleMs = 2000;
