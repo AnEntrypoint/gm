@@ -10,16 +10,15 @@ Stage 1 of specs/response-diet.md (hyperagent). Measured on 2026-12-12 from real
 | skill read repeat | resources/read of the gm skill again on the same connection, no compaction or rules signal pending | 417 | 4 | contents[0].text is the short already-loaded reply: the sha256, the size and when to read again; a repeat gm.read_file of the skill in band gets the same text | every session (gate) |
 | run_code value | tools/call run_code, body returns a value | 437 | 4 | structuredContent ok, output (a header line), truncated, complete, loads, actionSeq; the value is in content[1] text | server.cpp, compact.cpp; run_shell_shape, mcp_conformance checks; agents |
 | run_code verb write and read | run_code body calls gm.write_file then gm.read_file | 409 | 4 | same envelope as run_code value | same |
-| run_code shell | run_code body returns gm.run_shell | 563 | 4 | output is a verb result: output.output holds {ok, exitCode, signal, output, launcher, truncated, complete}; the envelope wraps it again | run_shell_shape, run_shell_dump_cd_hint, run_shell_script_hint checks |
-| run_code stat | run_code body returns gm.stat_file | 532 | 4 | output.output holds the JSON text of the stat as a string (double-encoded) | stat callers in skills |
+| run_code shell | run_code body returns gm.run_shell | 588 | 4 | output is the shell result once: ok, exitCode, signal, output (text), launcher, truncated, complete | run_shell_shape, run_shell_dump_cd_hint, run_shell_script_hint checks |
+| run_code stat | run_code body returns gm.stat_file | 499 | 4 | output is the stat object once: ok, type, size, mtime (was 559 bytes, with the JSON as a string inside output) | no skill reads it; cut_marker and rows checks read ok only; run_shell_shape checks its keys |
 | finish | tools/call finish | 411 | 4 | ok, finished, output, browser {ok, closedPages, skipped} | server.cpp; finish checks |
 | events | notifications/message from a run | 61 to 65 | 1 to 2 | a notification line, one per event | agents |
 
 ## Findings
 
 - A repeat read of the gm skill on one connection is the short reply (417 bytes, was 16587), until a compaction (next_context full: true) or a rules signal makes the next read full again. In a measured run 120 reads of one sha were logged, 119 of them in band.
-- A verb result inside run_code is wrapped twice: output.output holds the verb's own {ok, output}. The shell and stat rows show it.
-- stat_file returns its JSON as a string inside output, so a reader parses twice.
+- The shell reply already holds the verb result once (588 bytes, re-measured; the earlier double-wrap note did not reproduce). stat_file returned its JSON as a string inside output; it now returns an object (559 -> 499 bytes).
 - next_context sent rules and task on every step (the step after an event: 3408 bytes, now 1841). They are sent only when they changed, or with full: true, and a field equal to the last reply is listed in same. Rules are 1 KB or more of the skill text.
 - actionSeq has 3 readers, loads has 2, pendingEvents, pendingCommands and stepsLeft have several each. A field with a reader stays; the fields with no reader are the ones stage 3 may remove.
 
