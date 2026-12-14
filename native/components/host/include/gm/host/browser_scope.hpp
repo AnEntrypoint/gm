@@ -33,6 +33,7 @@ public:
         bool known = false;
         std::vector<std::string> ids;
         std::string elsewhere;
+        std::vector<std::string> all;
     };
 
     BrowserScope(VerbTable& inner, std::filesystem::path pages_file);

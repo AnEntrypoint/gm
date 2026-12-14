@@ -390,7 +390,8 @@ json::Value BrowserScope::user_execute(const json::Value& args) {
         reply = inner_.call(kExecute, forwarded);
     }
     const Tally after = ok_of(reply) ? census() : Tally{};
-    append_census(reply, before, after);
+    const bool changed = !ok_of(reply) || !before.known || !after.known || before.ids != after.ids || before.all != after.all;
+    if (changed) append_census(reply, before, after);
     return reply;
 }
 
@@ -490,7 +491,9 @@ BrowserScope::Tally BrowserScope::census() {
     std::string elsewhere = std::to_string(others.tabs) + " tab(s)";
     if (!others.owners.empty()) elsewhere += " (" + join(others.owners, "; ") + ")";
     elsewhere += " and " + std::to_string(others.project) + " in the project browser";
-    return Tally{true, own, elsewhere};
+    std::vector<std::string> all;
+    for (const Page& page : snap.pages) all.push_back(page.id + "|" + page.url + "|" + page.title);
+    return Tally{true, own, elsewhere, all};
 }
 
 json::Value BrowserScope::tabs() {
