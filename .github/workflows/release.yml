@@ -59,8 +59,11 @@ jobs:
         env:
           CCACHE_ARGS: ${{ matrix.ccache && '-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache' || '' }}
         run: |
-          cmake --preset ${{ matrix.preset }} -DGMNEW_VERSION=$GMNEW_VERSION ${{ matrix.extra }} $CCACHE_ARGS
-          cmake --build build/${{ matrix.preset }}
+          build_once() {
+            cmake --preset ${{ matrix.preset }} -DGMNEW_VERSION=$GMNEW_VERSION ${{ matrix.extra }} $CCACHE_ARGS &&
+              cmake --build build/${{ matrix.preset }}
+          }
+          build_once || { echo "build leg failed; retrying once with a fresh configure"; cmake --preset ${{ matrix.preset }} --fresh -DGMNEW_VERSION=$GMNEW_VERSION ${{ matrix.extra }} $CCACHE_ARGS && cmake --build build/${{ matrix.preset }}; }
       - name: gm-tool for the publish job
         if: matrix.target == 'x64-linux'
         uses: actions/upload-artifact@v4
@@ -105,8 +108,7 @@ jobs:
       - name: Configure and build
         shell: bash
         run: |
-          cmake --preset ${{ matrix.preset }} --fresh -DGMNEW_VERSION=$GMNEW_VERSION
-          cmake --build build/${{ matrix.preset }}
+          cmake --preset ${{ matrix.preset }} --fresh -DGMNEW_VERSION=$GMNEW_VERSION && cmake --build build/${{ matrix.preset }} || { echo "build leg failed; retrying once with a fresh configure"; cmake --preset ${{ matrix.preset }} --fresh -DGMNEW_VERSION=$GMNEW_VERSION && cmake --build build/${{ matrix.preset }}; }
           cmake --build build/${{ matrix.preset }} --target gm-core
       - name: Package
         shell: bash
