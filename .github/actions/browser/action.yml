@@ -1,0 +1,20 @@
+name: Browser
+description: Playwright Chromium for the playwriter checks; exports PLAYWRITER_BROWSER_PATH
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-chromium-${{ runner.os }}-${{ runner.arch }}-1.65.0
+    - name: Install Chromium
+      shell: bash
+      run: |
+        dir="$RUNNER_TEMP/playwright-chromium"
+        mkdir -p "$dir" && cd "$dir"
+        npm init -y >/dev/null
+        npm install --no-audit --no-fund playwright-core@1.65.0
+        npx playwright-core install --with-deps chromium
+        browser=$(node -p "require('$dir/node_modules/playwright-core').chromium.executablePath()")
+        test -x "$browser" || { echo "browser path missing: $browser" >&2; exit 1; }
+        echo "PLAYWRITER_BROWSER_PATH=$browser" >> "$GITHUB_ENV"
