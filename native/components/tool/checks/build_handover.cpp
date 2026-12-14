@@ -106,8 +106,7 @@ std::int64_t send_call(Session& session, const std::string& name, json::Value ar
 }
 
 json::Value structured_of(const json::Value& reply) {
-    const json::Value* found = value_at(reply, "result.structuredContent");
-    return found != nullptr ? *found : json::Value();
+    return reply_envelope(reply);
 }
 
 json::Value call(Session& session, const std::string& name, json::Value args, long long ms = 60000) {

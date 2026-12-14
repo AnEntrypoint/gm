@@ -61,7 +61,8 @@ json::Value read_resource(Session& session, const std::string& uri) {
 
 json::Value call(Session& session, const std::string& name, json::Value args) {
     const json::Value reply = session.rpc("tools/call", json::Object{{"name", name}, {"arguments", std::move(args)}});
-    const json::Value* structured = value_at(reply, "result.structuredContent");
+    const json::Value envelope = reply_envelope(reply);
+    const json::Value* structured = &envelope;
     return structured != nullptr ? *structured : json::Value();
 }
 

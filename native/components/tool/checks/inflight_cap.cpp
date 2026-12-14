@@ -33,7 +33,8 @@ std::vector<Window> run_busy_calls(Session& session) {
         Window window;
         const auto reply = session.await_reply(id, std::chrono::milliseconds(60000));
         const json::Value* result = reply ? reply->find("result") : nullptr;
-        const json::Value* structured = result ? result->find("structuredContent") : nullptr;
+        const json::Value envelope = reply ? reply_envelope(*reply) : json::Value();
+        const json::Value* structured = &envelope;
         const json::Value* output = structured ? structured->find("output") : nullptr;
         if (output != nullptr && output->is_string()) {
             if (auto parsed = json::parse(output->as_string())) {

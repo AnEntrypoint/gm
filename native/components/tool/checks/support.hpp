@@ -220,6 +220,25 @@ inline bool ends_with(const std::string& text, const std::string& tail) {
     return text.size() >= tail.size() && text.compare(text.size() - tail.size(), tail.size(), tail) == 0;
 }
 
+inline json::Value reply_envelope(const json::Value& reply) {
+    const json::Value* result = reply.find("result");
+    if (result != nullptr) {
+        if (const json::Value* structured = result->find("structuredContent")) return *structured;
+    }
+    const json::Value* content = result != nullptr ? result->find("content") : nullptr;
+    if (content == nullptr || !content->is_array() || content->as_array().empty()) return json::Object{};
+    const json::Value* first_text = content->as_array().front().find("text");
+    if (first_text == nullptr || !first_text->is_string()) return json::Object{};
+    auto parsed = json::parse(first_text->as_string());
+    if (!parsed) return json::Object{};
+    json::Value envelope = *parsed;
+    if (content->as_array().size() > 1) {
+        const json::Value* second = content->as_array()[1].find("text");
+        if (second != nullptr && second->is_string()) envelope.set("output", second->as_string());
+    }
+    return envelope;
+}
+
 inline json::Value envelope_of(const json::Value& reply) {
     const json::Value* result = reply.find("result");
     const json::Value* content = result ? result->find("content") : nullptr;

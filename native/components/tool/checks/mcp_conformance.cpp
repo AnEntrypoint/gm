@@ -267,8 +267,7 @@ json::Value call_tool(Client& c, const std::string& name, json::Value args) {
 
 json::Value structured(Client& c, const std::string& name, json::Value args) {
     const json::Value reply = call_tool(c, name, std::move(args));
-    const json::Value* found = at(&reply, {"result", "structuredContent"});
-    return found != nullptr ? *found : json::Object{};
+    return reply_envelope(reply);
 }
 
 json::Value code_output(Client& c, const std::string& body) {
@@ -412,7 +411,8 @@ std::vector<Scenario> scenarios(const Context& context, const fs::path& rules_di
         const json::Value* r = reply.find("result");
         const json::Value* item = first(at(r, {"content"}));
         ok("result has a text content item", is_text(at(item, {"type"}), "text"), brief(at(item, {"type"})));
-        const json::Value* structured_content = at(r, {"structuredContent"});
+        const json::Value envelope = reply_envelope(reply);
+        const json::Value* structured_content = &envelope;
         ok("structuredContent carries a boolean ok", at(structured_content, {"ok"}) != nullptr && at(structured_content, {"ok"})->is_bool(), brief(structured_content));
         const json::Value verbs = code_output(c,
             "const all = gm.verbs(); const one = gm.verbs({ name: 'read_file' }); const names = gm.verbs({ names: true }); return { count: all.length, full: all.every((v) => typeof v.description === 'string' && v.inputSchema !== null && typeof v.inputSchema === 'object'), one, names };");

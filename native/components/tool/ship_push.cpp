@@ -24,7 +24,7 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr int kDefaultCiWaitMinutes = 0;
-constexpr int kPhaseBShards = 4;
+constexpr int kPhaseBShards = 8;
 constexpr const char* kCopyOnlyChecks = "check-update-checkout check-update-checked check-handover-in-flight check-relay-reexec";
 constexpr int kRunIdSettleSeconds = 30;
 constexpr std::uintmax_t kMinFreeGb = 4;
