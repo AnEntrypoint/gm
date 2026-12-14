@@ -159,6 +159,7 @@ CheckResult check_browser_first_open(const std::string& binary) {
     const fs::path launcher = sandbox / ".gmnew" / "pw" / "bin" / "playwriter-project";
     const std::string chromium = chromium_binary();
     const std::string idle_assignment = "PLAYWRITER_IDLE_MS=" + std::to_string(kIdleMs);
+    const std::string start_hold = "PLAYWRITER_START_HOLD_MS=1";
     const std::string browser_assignment = "PLAYWRITER_BROWSER_PATH=" + chromium;
     const std::vector<std::pair<std::string, std::string>> launcher_env{{"PLAYWRITER_IDLE_MS", std::to_string(kIdleMs)}, {"PLAYWRITER_BROWSER_PATH", chromium}};
     summary << "Chromium " << (chromium.empty() ? std::string("none") : chromium) << "; ";
@@ -230,7 +231,7 @@ CheckResult check_browser_first_open(const std::string& binary) {
             if (!wait_until([&] { return listening(page_port); }, 20)) failures.push_back("the page server did not listen on port " + std::to_string(page_port));
         }
 
-        const auto started = proc::run({"env", "HOME=" + sandbox.string(), "PLAYWRITER_PROJECT_DIR=" + workspace.string(), "PLAYWRITER_TELEMETRY=0", idle_assignment, browser_assignment, "node", launcher.string(), "start"}, workspace, {}, 120000);
+        const auto started = proc::run({"env", "HOME=" + sandbox.string(), "PLAYWRITER_PROJECT_DIR=" + workspace.string(), "PLAYWRITER_TELEMETRY=0", idle_assignment, browser_assignment, start_hold, "node", launcher.string(), "start"}, workspace, {}, 120000);
         if (!started.started || started.exit_code != 0 || started.err.find("browser ready") == std::string::npos) failures.push_back("start did not report a ready browser: " + started.err.substr(0, 300));
         const bool held = wait_until([&] { return listening(debug_port); }, 20);
         summary << "start: browser up after start " << (held ? "true" : "false");
@@ -320,7 +321,7 @@ CheckResult check_browser_first_open(const std::string& binary) {
             const long long outside_pid = first_number(proc::run({"sh", "-c", outside_browser_command(chromium, profile, adopt_debug_port)}, adopt_workspace, {}, 20000).out, "([0-9]+)");
             roots.push_back(own(outside_pid));
             if (!wait_until([&] { return listening(adopt_debug_port); }, 30)) failures.push_back("the browser started outside the launcher did not open its debug port");
-            const auto adopted = proc::run({"env", "HOME=" + sandbox.string(), "PLAYWRITER_PROJECT_DIR=" + adopt_workspace.string(), "PLAYWRITER_TELEMETRY=0", idle_assignment, "PLAYWRITER_BROWSER_PATH=" + wrapper.string(), "node", launcher.string(), "start"}, adopt_workspace, {}, 180000);
+            const auto adopted = proc::run({"env", "HOME=" + sandbox.string(), "PLAYWRITER_PROJECT_DIR=" + adopt_workspace.string(), "PLAYWRITER_TELEMETRY=0", idle_assignment, start_hold, "PLAYWRITER_BROWSER_PATH=" + wrapper.string(), "node", launcher.string(), "start"}, adopt_workspace, {}, 180000);
             if (!adopted.started || adopted.exit_code != 0) failures.push_back("start with PLAYWRITER_BROWSER_PATH failed: " + adopted.err.substr(0, 300));
             const std::string calls_text = read_text(calls);
             const std::string adopt_status = status_of(launcher, sandbox, adopt_workspace);
