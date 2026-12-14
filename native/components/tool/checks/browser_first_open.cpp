@@ -274,7 +274,8 @@ CheckResult check_browser_first_open(const std::string& binary) {
                 long long gate_pid = 0;
                 wait_until([&] {
                     status_text = status_of(launcher, sandbox, workspace);
-                    gate_pid = first_number(status_text, "\"gate\":\\s*\\{\\s*\"pid\":\\s*([0-9]+)");
+                    gate_pid = first_number(status_text, "\"gatePid\":\\s*([0-9]+)");
+                    if (gate_pid == 0) gate_pid = first_number(status_text, "\"gate\":\\s*\\{\\s*\"pid\":\\s*([0-9]+)");
                     return gate_pid > 0;
                 }, 20);
                 const Owned gate = own(gate_pid);
@@ -322,7 +323,9 @@ CheckResult check_browser_first_open(const std::string& binary) {
             const auto adopted = proc::run({"env", "HOME=" + sandbox.string(), "PLAYWRITER_PROJECT_DIR=" + adopt_workspace.string(), "PLAYWRITER_TELEMETRY=0", idle_assignment, "PLAYWRITER_BROWSER_PATH=" + wrapper.string(), "node", launcher.string(), "start"}, adopt_workspace, {}, 180000);
             if (!adopted.started || adopted.exit_code != 0) failures.push_back("start with PLAYWRITER_BROWSER_PATH failed: " + adopted.err.substr(0, 300));
             const std::string calls_text = read_text(calls);
-            const long long browser_pid = first_number(status_of(launcher, sandbox, adopt_workspace), "\"browser\":\\s*\\{\\s*\"pid\":\\s*([0-9]+)");
+            const std::string adopt_status = status_of(launcher, sandbox, adopt_workspace);
+            long long browser_pid = first_number(adopt_status, "\"browserPid\":\\s*([0-9]+)");
+            if (browser_pid == 0) browser_pid = first_number(adopt_status, "\"browser\":\\s*\\{\\s*\"pid\":\\s*([0-9]+)");
             roots.push_back(own(browser_pid));
             const std::vector<std::string> command = browser_pid > 0 ? proc::command_of(browser_pid) : std::vector<std::string>{};
             std::string cmdline;
