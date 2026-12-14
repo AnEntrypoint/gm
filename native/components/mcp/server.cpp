@@ -2345,7 +2345,10 @@ struct Server::State {
             reply.set("rulesPending", text);
         }
         reply = merge(std::move(reply), notices);
-        reply.set("remaining", remaining_now());
+        Value remaining = remaining_now();
+        reply.set("remainingOpen", *remaining.find("open"));
+        reply.set("remainingParked", *remaining.find("parked"));
+        reply.set("remainingJobs", *remaining.find("jobs"));
         PendingTake taken = take_pending(s().run_dir);
         if (!taken.records.empty()) {
             std::set<std::string> ended_shown;

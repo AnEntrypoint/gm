@@ -221,6 +221,8 @@ std::optional<std::string> check_playwriter_launch(const fs::path& dir) {
 }
 
 constexpr std::string_view kPlaywriterBusy = "playwriter busy: ";
+constexpr std::string_view kPlaywriterStaging = "pw.next";
+constexpr std::string_view kPlaywriterRetired = "pw.old";
 
 long playwriter_user(const fs::path& dir) {
 #if defined(_WIN32)
@@ -308,46 +310,62 @@ std::optional<std::string> install_playwriter_files(const fs::path& root) {
     std::map<std::string, std::int64_t> wall;
     const std::int64_t began = wall_ms();
     const std::string local = local_playwriter_source();
+    const fs::path work = present ? dir : root / kPlaywriterStaging;
     if (!present) {
-        fs::remove_all(dir, ec);
+        fs::remove_all(work, ec);
         if (!local.empty()) {
-            if (auto error = playwriter_step("clone", {"git", "clone", "--quiet", local, dir.string()}, root, 180000, wall)) return error;
+            if (auto error = playwriter_step("clone", {"git", "clone", "--quiet", local, work.string()}, root, 180000, wall)) return error;
         } else {
             constexpr int kCloneAttempts = 2;
             for (int attempt = 1;; ++attempt) {
-                fs::remove_all(dir, ec);
-                const auto cloned = playwriter_step("clone", {"git", "clone", "--quiet", kPlaywriterRepo, dir.string()}, root, 180000, wall);
+                fs::remove_all(work, ec);
+                const auto cloned = playwriter_step("clone", {"git", "clone", "--quiet", kPlaywriterRepo, work.string()}, root, 180000, wall);
                 if (!cloned) break;
                 if (attempt == kCloneAttempts) return cloned;
             }
         }
-        if (auto error = playwriter_step("checkout", {"git", "-C", dir.string(), "checkout", "--quiet", "--detach", kPlaywriterPin}, root, 120000, wall)) return error;
+        if (auto error = playwriter_step("checkout", {"git", "-C", work.string(), "checkout", "--quiet", "--detach", kPlaywriterPin}, root, 120000, wall)) return error;
         if (!local.empty() && fs::is_directory(fs::path(local) / "node_modules", ec)) {
-            if (auto error = playwriter_step("copy node_modules", {"cp", "-a", (fs::path(local) / "node_modules").string(), dir.string() + "/"}, root, 900000, wall)) return error;
+            if (auto error = playwriter_step("copy node_modules", {"cp", "-a", (fs::path(local) / "node_modules").string(), work.string() + "/"}, root, 900000, wall)) return error;
         }
     }
-    if (auto error = copy_playwriter_patches(root, dir)) return error;
-    if (auto error = playwriter_step("launcher reset", {"git", "-C", dir.string(), "checkout", "--quiet", "--", "bin/playwriter-project"}, dir, 120000, wall)) return error;
-    if (auto error = apply_launcher_diffs(root, dir, wall)) return error;
-    if (!fs::exists(dir / "node_modules", ec)) {
-        if (auto error = playwriter_step("npm ci", {"npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"}, dir, 1200000, wall)) return error;
-        if (auto error = playwriter_step("patch-package", {"node", (dir / "node_modules" / "patch-package" / "index.js").string(), "--error-on-fail"}, dir, 300000, wall))
+    if (auto error = copy_playwriter_patches(root, work)) return error;
+    if (auto error = playwriter_step("launcher reset", {"git", "-C", work.string(), "checkout", "--quiet", "--", "bin/playwriter-project"}, work, 120000, wall)) return error;
+    if (auto error = apply_launcher_diffs(root, work, wall)) return error;
+    if (!fs::exists(work / "node_modules", ec)) {
+        if (auto error = playwriter_step("npm ci", {"npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"}, work, 1200000, wall)) return error;
+        if (auto error = playwriter_step("patch-package", {"node", (work / "node_modules" / "patch-package" / "index.js").string(), "--error-on-fail"}, work, 300000, wall))
             return error;
     }
-    const std::vector<std::string> missing = playwriter_missing_hooks(dir);
+    const std::vector<std::string> missing = playwriter_missing_hooks(work);
     if (!missing.empty()) {
         std::string names;
         for (const std::string& hook : missing) names += (names.empty() ? "" : "; ") + hook;
-        return "playwriter " + std::string(kPlaywriterPin) + " installed, but these hooks are missing in " + dir.string() + " after patch-package: " + names;
+        return "playwriter " + std::string(kPlaywriterPin) + " installed, but these hooks are missing in " + work.string() + " after patch-package: " + names;
     }
-    if (auto error = link_playwriter_command(dir)) return error;
-    if (!playwriter_head_is_pin(dir)) {
-        std::ifstream seen(dir / ".git" / "HEAD");
+    if (!playwriter_head_is_pin(work)) {
+        std::ifstream seen(work / ".git" / "HEAD");
         std::string text;
         std::getline(seen, text);
-        return "playwriter in " + dir.string() + " is not at the pin " + std::string(kPlaywriterPin) + " (HEAD file: " + text + ")";
+        return "playwriter in " + work.string() + " is not at the pin " + std::string(kPlaywriterPin) + " (HEAD file: " + text + ")";
     }
-    std::ofstream(pin_file) << kPlaywriterPin << "\n";
+    std::ofstream(work / "gm-pin") << kPlaywriterPin << "\n";
+    if (!present) {
+        const fs::path old = root / kPlaywriterRetired;
+        fs::remove_all(old, ec);
+        if (fs::exists(dir, ec)) {
+            fs::rename(dir, old, ec);
+            if (ec) return "cannot move the playwriter aside to " + old.string() + ": " + ec.message();
+        }
+        fs::rename(work, dir, ec);
+        if (ec) {
+            std::error_code restore;
+            if (fs::exists(old, restore)) fs::rename(old, dir, restore);
+            return "cannot put the playwriter in " + dir.string() + ": " + ec.message();
+        }
+        if (!playwriter_user(dir)) fs::remove_all(old, ec);
+    }
+    if (auto error = link_playwriter_command(dir)) return error;
     std::string longest;
     for (const auto& [name, ms] : wall) {
         if (longest.empty() || ms > wall[longest]) longest = name;
