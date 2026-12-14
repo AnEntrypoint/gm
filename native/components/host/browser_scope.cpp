@@ -302,8 +302,17 @@ std::string describe(std::string_view when, const BrowserScope::Tally& tally) {
     return std::string(when) + " " + std::to_string(tally.ids.size()) + " [" + join(tally.ids, ", ") + "], other runs hold " + tally.elsewhere;
 }
 
+std::string closed_since(const BrowserScope::Tally& before, const BrowserScope::Tally& after) {
+    if (!before.known || !after.known) return {};
+    std::vector<std::string> gone;
+    for (const std::string& id : before.ids) {
+        if (std::find(after.ids.begin(), after.ids.end(), id) == after.ids.end()) gone.push_back(id);
+    }
+    return gone.empty() ? std::string() : "; this run's tab " + join(gone, ", ") + " was closed outside this call, so any state pointing at it is dead";
+}
+
 void append_census(json::Value& reply, const BrowserScope::Tally& before, const BrowserScope::Tally& after) {
-    const std::string line = "gm tabs: " + describe("at start", before) + "; " + describe("at end", after);
+    const std::string line = "gm tabs: " + describe("at start", before) + "; " + describe("at end", after) + closed_since(before, after);
     const json::Value* output = reply.find("output");
     const std::string text = output != nullptr && output->is_string() ? output->as_string() : std::string();
     reply.set("output", text.empty() ? line : text + "\n" + line);
