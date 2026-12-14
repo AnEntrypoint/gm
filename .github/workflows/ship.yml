@@ -58,7 +58,7 @@ jobs:
           cp -a "$BUILD/native/components/host" out/build/host
           rm -f out/build/host/libgm_host.a
           mkdir -p out/build/tool && cp -a "$BUILD/native/components/tool/gm-tool" out/build/tool/
-          cp -a "$BUILD/gmnew" out/build/ 2>/dev/null || true
+          cp -a "$BUILD/gmnew" out/build/
           find out -type f | head -20
       - uses: actions/upload-artifact@v4
         with:
@@ -88,6 +88,7 @@ jobs:
         run: |
           mkdir -p "$BUILD/native/components/tool"
           cp -a "$BUILD-staged/build/CMakeCache.txt" "$BUILD/CMakeCache.txt"
+          cp -a "$BUILD-staged/build/gmnew" "$BUILD/gmnew"
           cp -a "$BUILD-staged/build/host" "$BUILD/native/components/host"
           cp -a "$BUILD-staged/build/tool/gm-tool" "$BUILD/native/components/tool/gm-tool"
           chmod +x "$BUILD/native/components/host/gm" "$BUILD/native/components/host/gm-core" "$BUILD/native/components/tool/gm-tool"
@@ -126,6 +127,7 @@ jobs:
         run: |
           mkdir -p "$BUILD/native/components/tool"
           cp -a "$BUILD-staged/build/CMakeCache.txt" "$BUILD/CMakeCache.txt"
+          cp -a "$BUILD-staged/build/gmnew" "$BUILD/gmnew"
           cp -a "$BUILD-staged/build/host" "$BUILD/native/components/host"
           cp -a "$BUILD-staged/build/tool/gm-tool" "$BUILD/native/components/tool/gm-tool"
           chmod +x "$BUILD/native/components/host/gm" "$BUILD/native/components/host/gm-core" "$BUILD/native/components/tool/gm-tool"
@@ -173,6 +175,7 @@ jobs:
         run: |
           mkdir -p "$BUILD/native/components/tool"
           cp -a "$BUILD-staged/build/CMakeCache.txt" "$BUILD/CMakeCache.txt"
+          cp -a "$BUILD-staged/build/gmnew" "$BUILD/gmnew"
           cp -a "$BUILD-staged/build/host" "$BUILD/native/components/host"
           cp -a "$BUILD-staged/build/tool/gm-tool" "$BUILD/native/components/tool/gm-tool"
           chmod +x "$BUILD/native/components/host/gm" "$BUILD/native/components/host/gm-core" "$BUILD/native/components/tool/gm-tool"
