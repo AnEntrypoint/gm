@@ -25,6 +25,7 @@ namespace {
 
 constexpr int kDefaultCiWaitMinutes = 0;
 constexpr int kPhaseBShards = 4;
+constexpr const char* kCopyOnlyChecks = "check-update-checkout check-update-checked check-handover-in-flight check-relay-reexec";
 constexpr int kRunIdSettleSeconds = 30;
 constexpr std::uintmax_t kMinFreeGb = 4;
 
@@ -135,7 +136,18 @@ void set_process_env(const char* name, const std::string& value) {
 #endif
 }
 
-bool phase_b_on_copy(const fs::path& root, const std::string& commit) {
+fs::path shard_dir_naming(const fs::path& root, const std::string& key) {
+    std::vector<fs::path> candidates;
+    if (const char* given = std::getenv("GM_SHIP_SHARD_DIR"); given != nullptr && *given != '\0') candidates.push_back(given);
+    candidates.push_back(root / "build" / "release");
+    candidates.push_back(root / "build" / "rel-edge");
+    for (const fs::path& dir : candidates) {
+        if (phase_b_shards_name(dir, key, kPhaseBShards)) return dir;
+    }
+    return {};
+}
+
+bool phase_b_on_copy(const fs::path& root, const std::string& commit, const fs::path& reuse_shards) {
     const char* seam = std::getenv("GM_SHIP_PHASE_B");
     const bool seamed = seam != nullptr && *seam != '\0';
     const std::size_t swept = sweep_dead_scratch(fs::temp_directory_path());
@@ -158,6 +170,11 @@ bool phase_b_on_copy(const fs::path& root, const std::string& commit) {
         ok = succeeded(outcome);
         std::printf("phase-b: GM_SHIP_PHASE_B ran in the copy and %s\n", ok ? "passed" : "failed");
     } else {
+        if (!reuse_shards.empty()) {
+            set_process_env("GM_SHIP_SHARD_DIR", reuse_shards.string());
+            set_process_env("GM_PHASE_B_ONLY", kCopyOnlyChecks);
+            std::printf("phase-b: the %d shard markers in %s name this build key, so the copy runs only the update rows: %s\n", kPhaseBShards, reuse_shards.string().c_str(), kCopyOnlyChecks);
+        }
         const std::string version = git_line(copy, {"rev-parse", "--short=7", "HEAD"}) + "-1";
         std::vector<std::string> argv{"cmake", "--preset", "release", "-DGMNEW_VERSION=" + version};
         for (const std::string& argument : copy_cache_arguments(copy)) argv.push_back(argument);
@@ -327,10 +344,11 @@ int ship_push(const fs::path& root) {
         }
     }
     const std::string key = build_key_of(root, "HEAD");
+    const fs::path named = shard_dir_naming(root, key);
     if (marker_names_tree(root, tree, key)) {
         std::printf("phase-b: the marker names tree %s, so Phase B is not rerun (delete %s to force it)\n", tree.c_str(), marker_path(root).string().c_str());
     } else {
-        if (!phase_b_on_copy(root, commit)) {
+        if (!phase_b_on_copy(root, commit, named)) {
             std::puts("refused: Phase B did not pass on the copy; nothing marked, nothing pushed");
             return 1;
         }
@@ -341,7 +359,7 @@ int ship_push(const fs::path& root) {
         std::printf("refused: origin main moved during Phase B; HEAD %s is not on top of it; nothing pushed, nothing forced\n", commit.c_str());
         return 1;
     }
-    const fs::path shards = shard_directory(root);
+    const fs::path shards = named.empty() ? shard_directory(root) : named;
     if (!phase_b_shards_name(shards, key, kPhaseBShards)) {
         std::printf("refused: the %d shard files phase-b-shard-k-of-%d.pass in %s do not all name HEAD %s; nothing pushed\n", kPhaseBShards, kPhaseBShards, shards.string().c_str(), commit.c_str());
         return 1;
