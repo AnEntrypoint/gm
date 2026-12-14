@@ -2,7 +2,7 @@
 set -u
 root=$(cd "$(dirname "$0")/../.." && pwd)
 gm=$root/build/rel-edge/native/components/host/gm
-work=$(mktemp -d "${TMPDIR:-/tmp}/gm-lease-witness.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/data/workspace/tmp}/gm-lease-witness.XXXXXX")
 home="$work/home"
 ws="$work/ws"
 mkdir -p "$home" "$ws" "$work/run"

@@ -15,7 +15,6 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr long long kHourMs = 3600000;
 constexpr long long kControlIdleMs = 8000;
 const char* const kOpenPage = "return JSON.stringify(await gm.playwriter_execute({ code: \"state.page = await context.newPage(); await state.page.goto('data:text/html,<title>signin</title>'); return 'opened';\", timeout: 60000 }));";
 
@@ -113,22 +112,15 @@ Case run_case(const std::string& binary, const std::string& label, const std::ve
 CheckResult check_browser_idle_default(const std::string& binary) {
     CheckResult result;
     const std::string idle = default_idle(binary);
-    const long long idle_ms = idle.empty() ? 0 : std::stoll(idle);
-    if (idle_ms < kHourMs) {
-        result.failures.push_back("defaults/mcp.json envDefaults.PLAYWRITER_IDLE_MS is '" + idle + "': a browser that a person signs in to needs at least " + std::to_string(kHourMs) + " ms of idle time");
+    if (!idle.empty()) {
+        result.failures.push_back("defaults/mcp.json envDefaults sets PLAYWRITER_IDLE_MS to " + idle + ": the browser must follow its clients, so the entry sets no idle time and the launcher's own rule applies");
         return result;
     }
-    const Case held = run_case(binary, "held", {}, 15000);
-    for (const std::string& failure : held.failures) result.failures.push_back(failure);
-    if (!contains(held.gate_log, "idle " + idle + "ms")) result.failures.push_back("the gate did not take the default idle time " + idle + " ms from the entry; gate log: " + held.gate_log);
-    if (contains(held.gate_log, "stopping browser")) result.failures.push_back("the browser stopped during a quiet stretch with a page open and the default idle time; gate log: " + held.gate_log);
-    if (!contains(held.gate_log, "keeps the browser up")) result.failures.push_back("the gate never reported that an open page keeps the browser up after the last lease ended; gate log: " + held.gate_log);
-    if (!contains(held.status, "browser running pid")) result.failures.push_back("status does not show a running browser after the quiet stretch: " + held.status.substr(0, 300));
     const Case control = run_case(binary, "control", {{"PLAYWRITER_IDLE_MS", std::to_string(kControlIdleMs)}}, 20000);
     for (const std::string& failure : control.failures) result.failures.push_back(failure);
-    if (!contains(control.gate_log, "idle " + std::to_string(kControlIdleMs) + "ms")) result.failures.push_back("an explicit PLAYWRITER_IDLE_MS did not take the place of the default; gate log: " + control.gate_log);
-    if (!contains(control.gate_log, "stopping browser: idle")) result.failures.push_back("with a short idle time the browser was not stopped for idleness, so the idle time is not what decides; gate log: " + control.gate_log);
-    result.summary = "the default entry hands PLAYWRITER_IDLE_MS " + idle + " to the gate; a page left open with no lease and no traffic for 15 s keeps the browser up, and the same start with PLAYWRITER_IDLE_MS " + std::to_string(kControlIdleMs) + " stops it for idleness";
+    if (!contains(control.gate_log, "idle " + std::to_string(kControlIdleMs) + "ms")) result.failures.push_back("an explicit PLAYWRITER_IDLE_MS did not take effect; gate log: " + control.gate_log);
+    if (!contains(control.gate_log, "stopping browser: idle")) result.failures.push_back("with a short idle time the browser was not stopped for idleness; gate log: " + control.gate_log);
+    result.summary = "defaults/mcp.json sets no PLAYWRITER_IDLE_MS, so the browser follows its clients; an explicit PLAYWRITER_IDLE_MS " + std::to_string(kControlIdleMs) + " still stops an idle browser";
     return result;
 }
 
