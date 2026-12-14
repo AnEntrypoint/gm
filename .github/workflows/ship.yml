@@ -40,8 +40,8 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.cache/ccache
-          key: ccache-release-${{ hashFiles('native/**', 'defaults/**', 'cmake/**', 'CMakeLists.txt', 'CMakePresets.json', 'tools/edgejs/**') }}
-          restore-keys: ccache-release-
+          key: ccache2-release-${{ hashFiles('native/**', 'defaults/**', 'cmake/**', 'CMakeLists.txt', 'CMakePresets.json', 'tools/edgejs/**') }}
+          restore-keys: ccache2-release-
       - name: Configure and build
         shell: bash
         run: |
@@ -222,8 +222,8 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.cache/ccache
-          key: ccache-asan-${{ hashFiles('native/**', 'defaults/**', 'cmake/**', 'CMakeLists.txt', 'CMakePresets.json', 'tools/edgejs/**') }}
-          restore-keys: ccache-asan-
+          key: ccache2-asan-${{ hashFiles('native/**', 'defaults/**', 'cmake/**', 'CMakeLists.txt', 'CMakePresets.json', 'tools/edgejs/**') }}
+          restore-keys: ccache2-asan-
       - name: Configure and build asan
         shell: bash
         run: |
