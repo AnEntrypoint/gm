@@ -158,6 +158,7 @@ std::optional<std::string> download(const std::string& url, const fs::path& dest
     download_finished.notify_all();
     if (!exit_code) {
         child->kill();
+        child->wait_for(std::chrono::seconds(10));
         return "download " + url + ": timed out";
     }
     if (*exit_code != 0) return "download " + url + ": curl exited with " + std::to_string(*exit_code);

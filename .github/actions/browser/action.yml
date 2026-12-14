@@ -14,7 +14,12 @@ runs:
         mkdir -p "$dir" && cd "$dir"
         npm init -y >/dev/null
         npm install --no-audit --no-fund playwright-core@1.65.0
-        npx playwright-core install --with-deps chromium
+        for attempt in 1 2; do
+          npx playwright-core install --with-deps chromium && break
+          echo "browser deps install failed (attempt $attempt); retrying" >&2
+          sleep 15
+        done
+        npx playwright-core install chromium
         browser=$(node -p "require('$dir/node_modules/playwright-core').chromium.executablePath()")
         test -x "$browser" || { echo "browser path missing: $browser" >&2; exit 1; }
         echo "PLAYWRITER_BROWSER_PATH=$browser" >> "$GITHUB_ENV"
