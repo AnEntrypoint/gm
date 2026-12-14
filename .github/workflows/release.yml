@@ -52,12 +52,16 @@ jobs:
       - uses: hendrikmuhs/ccache-action@v1.2
         if: matrix.ccache
         with:
-          key: ${{ matrix.preset }}
+          key: ccache2-${{ matrix.preset }}-${{ hashFiles('native/**', 'defaults/**', 'cmake/**', 'CMakeLists.txt', 'CMakePresets.json', 'tools/edgejs/**') }}
+          restore-keys: ccache2-${{ matrix.preset }}-
           create-symlink: true
+          max-size: 4G
       - name: Configure and build
         shell: bash
         env:
           CCACHE_ARGS: ${{ matrix.ccache && '-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache' || '' }}
+          CCACHE_BASEDIR: ${{ github.workspace }}
+          CCACHE_NOHASHDIR: "1"
         run: |
           build_once() {
             cmake --preset ${{ matrix.preset }} -DGMNEW_VERSION=$GMNEW_VERSION ${{ matrix.extra }} $CCACHE_ARGS &&
