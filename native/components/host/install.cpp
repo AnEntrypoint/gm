@@ -4,6 +4,7 @@
 #include "gm/file.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <chrono>
 #include <cstdlib>
@@ -15,6 +16,10 @@
 #include <iostream>
 #include <sstream>
 #include <system_error>
+
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
 
 #include "gm/host/child.hpp"
 #include "gm/host/update.hpp"
@@ -215,6 +220,35 @@ std::optional<std::string> check_playwriter_launch(const fs::path& dir) {
     return std::nullopt;
 }
 
+constexpr std::string_view kPlaywriterBusy = "playwriter busy: ";
+
+long playwriter_user(const fs::path& dir) {
+#if defined(_WIN32)
+    (void)dir;
+    return 0;
+#else
+    const std::string prefix = dir.string() + "/";
+    std::error_code ec;
+    for (const fs::directory_entry& entry : fs::directory_iterator("/proc", ec)) {
+        const std::string name = entry.path().filename().string();
+        if (name.empty() || !std::all_of(name.begin(), name.end(), [](unsigned char c) { return std::isdigit(c) != 0; })) continue;
+        const long pid = std::stol(name);
+        if (pid == static_cast<long>(::getpid())) continue;
+        std::ifstream cmdline(entry.path() / "cmdline", std::ios::binary);
+        const std::string text((std::istreambuf_iterator<char>(cmdline)), std::istreambuf_iterator<char>());
+        std::size_t begin = 0;
+        while (begin < text.size()) {
+            const std::size_t end = text.find('\0', begin);
+            const std::string arg = text.substr(begin, end == std::string::npos ? std::string::npos : end - begin);
+            if (arg.rfind(prefix, 0) == 0 || arg == dir.string()) return pid;
+            if (end == std::string::npos) break;
+            begin = end + 1;
+        }
+    }
+    return 0;
+#endif
+}
+
 bool playwriter_head_is_pin(const fs::path& dir) {
     std::ifstream head(dir / ".git" / "HEAD");
     std::string sha;
@@ -244,6 +278,13 @@ std::optional<std::string> install_playwriter_files(const fs::path& root) {
     std::getline(known, pinned);
     const bool present = pinned == kPlaywriterPin && fs::exists(dir / "bin" / "playwriter-project") && playwriter_head_is_pin(dir);
     const std::vector<std::string> stale = present ? playwriter_missing_hooks(dir) : std::vector<std::string>{};
+    const bool unchanged = present && stale.empty();
+    if (!unchanged) {
+        if (const long pid = playwriter_user(dir)) {
+            return std::string(kPlaywriterBusy) + "the playwriter in " + dir.string() + " is in use by process " + std::to_string(pid) +
+                   " (a gate or server started from it); it is replaced when no process runs from it";
+        }
+    }
     std::error_code installed_ec;
     if (present && only_launcher_missing(stale) && fs::exists(dir / "node_modules" / "playwriter" / "bin.js", installed_ec)) {
         std::map<std::string, std::int64_t> refresh_wall;
@@ -576,8 +617,12 @@ int run_install_command(const HostArgs& args) {
 }
 
 
-std::optional<std::string> follow_playwriter(const fs::path& root) {
-    return install_playwriter(root);
+PlaywriterFollow follow_playwriter(const fs::path& root) {
+    if (!fs::is_directory(root / "pw")) return {};
+    const std::optional<std::string> error = install_playwriter(root);
+    if (!error) return {};
+    if (error->rfind(std::string(kPlaywriterBusy), 0) == 0) return PlaywriterFollow{true, std::nullopt};
+    return PlaywriterFollow{false, error};
 }
 
 }

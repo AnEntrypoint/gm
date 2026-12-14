@@ -88,7 +88,7 @@ These are the rules of every run. next_context returns them with each step, and 
 
 ## Waits and events
 
-Keep a wait running while the run is open: the `pendingCommands.wait` command from next_context, or one next_context call with `waitMs` where the host can hold a call, started again only after it answers. When the wait prints an event or a timeout line, act on it and start the wait again. Do not tail the queue file, because a tail does not clear events. A job whose start did not answer `started job` wrote no event, so start it again. A crash can deliver an event twice; skip an id you have already acted on.
+Keep a wait running while the run is open: the `waitCommand` from next_context, or one next_context call with `waitMs` where the host can hold a call, started again only after it answers. When the wait prints an event or a timeout line, act on it and start the wait again. Do not tail the queue file, because a tail does not clear events. A job whose start did not answer `started job` wrote no event, so start it again. A crash can deliver an event twice; skip an id you have already acted on.
 
 ## Compaction
 

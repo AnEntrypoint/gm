@@ -73,6 +73,7 @@ check-job-stop-body 2
 check-installed-stamp 5
 check-update-order 2
 check-update-verify 2
+check-playwriter-follow 3
 check-job-running-progress 4
 check-next-hold-cap 8
 check-run-code-edge 1
