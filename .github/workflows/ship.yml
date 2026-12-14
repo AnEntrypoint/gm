@@ -45,11 +45,19 @@ jobs:
       - name: Configure and build
         shell: bash
         run: |
-          export CCACHE_DIR="$HOME/.cache/ccache" CCACHE_MAXSIZE=4G
+          export CCACHE_DIR="$HOME/.cache/ccache" CCACHE_MAXSIZE=4G CCACHE_LOGFILE="$RUNNER_TEMP/ccache.log"
+          ccache -z
           cmake --preset release -B "$BUILD" -DGMNEW_VERSION="$GMNEW_VERSION" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --build "$BUILD" -j "$(nproc)"
-          ccache -s | head -3
+          ccache -s
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ccache-log
+          path: ${{ runner.temp }}/ccache.log
+          if-no-files-found: ignore
+          retention-days: 2
       - name: Package the build for the checks
         shell: bash
         run: |

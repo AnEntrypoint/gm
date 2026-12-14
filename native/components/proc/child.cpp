@@ -130,7 +130,7 @@ Child::~Child() {
     if (handles_->error >= 0) ::close(handles_->error);
     if (!exit_code_) {
         kill();
-        wait_for(std::chrono::milliseconds(2000));
+        for (int attempt = 0; attempt < 1000 && !wait_for(std::chrono::milliseconds(10)); ++attempt) {}
     }
 }
 
