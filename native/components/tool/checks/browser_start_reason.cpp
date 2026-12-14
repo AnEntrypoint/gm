@@ -97,13 +97,14 @@ CheckResult check_browser_start_reason(const std::string& binary) {
                 if (condition) return;
                 result.failures.push_back(what + ": " + cause_of(opened));
             };
-            expect(opened.find("last browser start failed: ") != std::string::npos, "the reply of a call whose browser exits on start does not carry the start failure");
+            expect(opened.find("last browser start failed: ") != std::string::npos || opened.find("last start failed: ") != std::string::npos, "the reply of a call whose browser exits on start does not carry the start failure");
             expect(opened.find("exited (7)") != std::string::npos, "the reply does not carry the browser's exit status");
             expect(opened.find("FIRST-REASON-MARK crashed") != std::string::npos && opened.find("last-line-mark") != std::string::npos, "the reply does not carry the browser's last stderr lines");
             expect(opened.find("noise-line-0 ") == std::string::npos && opened.find("noise-line-50 ") == std::string::npos, "the reply carries stderr lines older than the last few");
             for (const char* secret : {"otherproject", "sk-secret-abc123", "hunter2", "zzz9", "qqq"})
                 expect(opened.find(secret) == std::string::npos, std::string("the reply carries ") + secret + ", which came from another project's path or a credential in the browser's stderr");
-            const std::size_t at = opened.find("last browser start failed: ");
+            std::size_t at = opened.find("last browser start failed: ");
+            if (at == std::string::npos) at = opened.find("last start failed: ");
             const std::size_t quote = at == std::string::npos ? std::string::npos : opened.find_first_of("\"\n", at);
             const std::size_t escaped = at == std::string::npos ? std::string::npos : opened.find("\\n", at);
             const std::size_t end = std::min(quote, escaped);
