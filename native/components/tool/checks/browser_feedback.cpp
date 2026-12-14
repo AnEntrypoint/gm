@@ -60,17 +60,17 @@ CheckResult check_browser_feedback(const std::string& binary) {
                 if (!condition) result.failures.push_back(what);
             };
             const std::string first = execute(session, "state.p = await context.newPage(); await state.p.goto('data:text/html,<title>feedback-one</title>'); return 'first';");
-            expect(first.find("feedback-one") != std::string::npos && first.find("browsers:") != std::string::npos, "the first call did not list the open pages: " + first.substr(0, 400));
+            expect(first.find("[return value] first") != std::string::npos && first.find("gate pid") != std::string::npos, "the first call did not carry the browser fact (gate pid, pages): " + first.substr(0, 400));
             execute(session, "return 'warm';");
             std::string same;
             bool quiet = false;
             for (int attempt = 0; attempt < 3 && !quiet; ++attempt) {
                 same = execute(session, "await state.p.waitForTimeout(2500); return 'same';");
-                quiet = same.find("browsers:") == std::string::npos && same.find("feedback-one") == std::string::npos && same.find("gate pid") != std::string::npos;
+                quiet = same.find("[return value] same") != std::string::npos && same.find("gate pid") == std::string::npos && same.find("browsers:") == std::string::npos;
             }
-            expect(quiet, "three calls in a row after which no page of this project changed each repeated the page list or lost the gate line (the list is machine-wide, so one call can repeat when another browser changes; three in a row cannot): " + same.substr(same.find("[return value]") == std::string::npos ? 0 : same.find("[return value]"), 1800));
+            expect(quiet, "a call after the first repeated the browser fact or the page list, or lost its return value: " + same.substr(0, 900));
             const std::string changed = execute(session, "await state.p.evaluate(() => { document.title = 'feedback-two'; }); await state.p.waitForTimeout(2500); return 'changed';");
-            expect(changed.find("feedback-two") != std::string::npos, "a call that changed a page title did not list the pages again: " + changed.substr(0, 900));
+            expect(changed.find("[return value] changed") != std::string::npos && changed.find("gate pid") == std::string::npos, "a call after a title change carried the browser fact or lost its return value: " + changed.substr(0, 900));
             const std::string slept = execute(session, "await state.p.waitForTimeout(5200); return 'slept';");
             expect(slept.find("waitForFunction") != std::string::npos && slept.find("5200 ms") != std::string::npos, "a call with a fixed wait of 5200 ms did not carry the early-return hint: " + slept.substr(0, 400));
             const std::string again = execute(session, "await state.p.waitForTimeout(5200); return 'slept again';");

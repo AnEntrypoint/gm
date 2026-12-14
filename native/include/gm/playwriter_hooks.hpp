@@ -14,8 +14,6 @@ inline constexpr PlaywriterHook kPlaywriterHooks[] = {
     {"executor displayStatus", "node_modules/playwriter/dist/executor.js", "function displayStatus("},
     {"executor quiet close warning", "node_modules/playwriter/dist/executor.js", "namedByCall"},
     {"launcher CHROMIUM_ARGS_VARIABLE", "bin/playwriter-project", "CHROMIUM_ARGS_VARIABLE"},
-    {"launcher browser listing", "bin/playwriter-project", "lastBrowserLines"},
-    {"launcher listing ignores the scan time", "bin/playwriter-project", "SCAN_TIME_PATTERN"},
     {"launcher fixed-wait hint", "bin/playwriter-project", "WAIT_HINT_MS"},
     {"launcher start reason", "bin/playwriter-project", "START_REASON_CHARS"},
     {"launcher sanitized 503 text", "bin/playwriter-project", "res.end(startReason(error.message))"},
