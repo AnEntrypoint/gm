@@ -226,7 +226,7 @@ const std::string kNextContextDescription =
     "step, each once, with an id. Delivery clears an event, so no later step or wait lists it again. Call it at the "
     "start of a run, after a compaction, and when a run_code reply carries pendingEvents; not before every step. A call with nothing new "
     "since the last reply (no pending event, the same rules and task) takes no step and answers unchanged: true in one short line; "
-    "full: true returns every field anyway. A reply lists in same the volatile fields (tabs, pendingCommands, query, witness, prefixSha, total, rules, task) that equal the last reply, and their last values stand. query_log reaches every event. waitMs, when set, holds this call until an event is pending "
+    "full: true returns every field anyway. A reply lists in same the volatile fields (tabs, waitCommand, query, witness, prefixSha, total, rules, task) that equal the last reply, and their last values stand. query_log reaches every event. waitMs, when set, holds this call until an event is pending "
     "or that many milliseconds pass, at most 60000. A hold that passes with nothing pending takes no step and "
     "returns progress. child: true makes the call a read by a subagent on this "
     "connection: it takes no step, claims no pending event, and its reply has role child and the owning run. run, "
@@ -2324,7 +2324,7 @@ struct Server::State {
         reply.set("witness", kDefaultWitness)
             .set("prefixSha", prefix_sha(rules, s().task, served_tools()))
             .set("total", number_of(total))
-            .set("pendingCommands", object().set("wait", "\"" + options.wait_program + "\" events --dir \"" + s().run_dir.string() + "\" --wait"));
+            .set("waitCommand", "\"" + options.wait_program + "\" events --dir \"" + s().run_dir.string() + "\" --wait");
         if (!waiting && s().task.empty()) {
             s().shown = static_cast<std::uint64_t>(total);
             reply.set("events", array());
@@ -2367,7 +2367,7 @@ struct Server::State {
     }
 
     Value changed_fields_only(Value reply, bool full) {
-        static const std::vector<std::string> kVolatile{"tabs", "pendingCommands", "query", "witness", "prefixSha", "total", "rules", "task"};
+        static const std::vector<std::string> kVolatile{"tabs", "waitCommand", "query", "witness", "prefixSha", "total", "rules", "task"};
         Value kept = object();
         Value same = array();
         for (const json::Member& member : reply.as_object()) {
@@ -2706,7 +2706,11 @@ struct Server::State {
             "finish", args,
             [&](std::uint64_t) {
                 Value browser = close_browser_run();
-                return object().set("ok", true).set("finished", true).set("output", *witness).set("browser", browser);
+                Value out = object().set("ok", true).set("finished", true).set("output", *witness);
+                if (const Value* closed = browser.find("closedPages")) out.set("closedPages", *closed);
+                if (const Value* skipped = browser.find("skipped")) out.set("browserSkipped", *skipped);
+                if (const Value* ok = browser.find("ok")) out.set("browserOk", *ok);
+                return out;
             },
             [](const Value& r) { return r; });
         log_lint();

@@ -674,12 +674,13 @@ UpdateResult update_now(const UpdatePolicy& policy) {
     result.from = policy.current_version;
     try {
         UpdateResult done = update_once(policy, result);
-        if (policy.enabled) {
-            if (const auto root = install_root_of(policy.install_dir); root && fs::is_directory(*root / "pw")) {
-                if (auto error = follow_playwriter(*root)) {
-                    done.ok = false;
-                    done.error = "playwriter did not follow the pin: " + *error;
-                }
+        if (const auto root = install_root_of(policy.install_dir)) {
+            const PlaywriterFollow follow = follow_playwriter(*root);
+            if (follow.error) {
+                done.ok = false;
+                done.error = "playwriter did not follow the pin: " + *follow.error;
+            } else if (follow.deferred) {
+                done.status += done.status.empty() ? "playwriter follow deferred: a process runs from the installed playwriter" : "; playwriter follow deferred: a process runs from the installed playwriter";
             }
         }
         return done;

@@ -217,7 +217,7 @@ void w6(const Context& context, Row& row) {
     if (!session) return;
     read_resource(*session, "skill://gm/SKILL.md");
     const json::Value ctx = call(*session, "next_context", json::Object{{"full", true}});
-    const std::vector<std::string> need{"ok", "step", "run", "stepsLeft", "maxSteps", "rules", "witness", "prefixSha", "total", "pendingCommands", "events", "query"};
+    const std::vector<std::string> need{"ok", "step", "run", "stepsLeft", "maxSteps", "rules", "witness", "prefixSha", "total", "waitCommand", "events", "query"};
     std::vector<std::string> missing;
     for (const std::string& key : need)
         if (value_at(ctx, key) == nullptr) missing.push_back(key);

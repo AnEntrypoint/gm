@@ -375,9 +375,8 @@ CheckResult check_browser_scope(const std::string& binary) {
 
             const json::Value finish_plain = tool_json(session, "finish", json::Object{{"witness", "browser-scope check: non-browser phase"}});
             expect(flag(finish_plain, "ok") && flag(finish_plain, "finished"), "finish did not end the run");
-            const json::Value plain_browser = part(finish_plain, "browser");
-            expect(has_exactly(plain_browser, {"ok", "closedPages", "skipped"}) && flag(plain_browser, "skipped") && number(plain_browser, "closedPages") == 0,
-                   "finish reply browser key must be {ok, closedPages 0, skipped true} when no browser was used");
+            expect(flag(finish_plain, "browserSkipped") && flag(finish_plain, "browserOk") && number(finish_plain, "closedPages") == 0,
+                   "finish reply must carry browserOk, closedPages 0 and browserSkipped true when no browser was used");
 
             tool_json(session, "next_context", json::Object{});
             const json::Value served = output_of(run_code(session, "return { execute: typeof gm.playwriter_execute === 'function' };"));
@@ -435,9 +434,8 @@ CheckResult check_browser_scope(const std::string& binary) {
                     }
 
                     const json::Value finish_used = tool_json(session, "finish", json::Object{{"witness", "browser-scope check: browser phase, page opened in the run"}});
-                    const json::Value used_browser = part(finish_used, "browser");
-                    expect(flag(finish_used, "ok") && has_exactly(used_browser, {"ok", "closedPages"}) && flag(used_browser, "ok") && number(used_browser, "closedPages") == 1,
-                           "finish reply browser key must be {ok, closedPages 1} when the run opened one page");
+                    expect(flag(finish_used, "ok") && flag(finish_used, "browserOk") && number(finish_used, "closedPages") == 1,
+                           "finish reply must carry browserOk and closedPages 1 when the run opened one page");
                     tool_json(session, "next_context", json::Object{});
 
                     const json::Value after_finish = run_code(session, "return { mine: await gm.playwriter_execute({ code: " + json::quote(count_code(kMarker, true)) + " }), peer: await gm.playwriter_execute({ code: " + json::quote(count_code(kPeerMarker, false)) + " }), sides: await gm.playwriter_execute({ code: " + json::quote(count_code(kSideMarker, false)) + " }) };");
@@ -456,8 +454,7 @@ CheckResult check_browser_scope(const std::string& binary) {
 
                     if (peer_started) {
                         const json::Value peer_finish = tool_json(peer, "finish", json::Object{{"witness", "browser-scope check: second run finishes its own page"}});
-                        const json::Value peer_browser = part(peer_finish, "browser");
-                        expect(flag(peer_finish, "ok") && has_exactly(peer_browser, {"ok", "closedPages"}) && flag(peer_browser, "ok") && number(peer_browser, "closedPages") == 1,
+                        expect(flag(peer_finish, "ok") && flag(peer_finish, "browserOk") && number(peer_finish, "closedPages") == 1,
                                "the second run's finish did not close exactly its own page: " + json::dump(peer_finish).substr(0, 300));
                         peer.stop();
                         const json::Value after_peer = run_code(session, "return { peer: await gm.playwriter_execute({ code: " + json::quote(count_code(kPeerMarker, true)) + " }), sides: await gm.playwriter_execute({ code: " + json::quote(count_code(kSideMarker, false)) + " }) };");
