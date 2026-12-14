@@ -17,6 +17,8 @@ namespace gm::host {
 
 inline constexpr bool build_is_clean() { return kBuildState == "clean"; }
 inline constexpr std::string_view kDefaultUpdateUrl =
+    "https://github.com/AnEntrypoint/gm/releases/latest/download/manifest.json";
+inline constexpr std::string_view kLegacyUpdateUrl =
     "https://github.com/AnEntrypoint/gm/releases/download/latest/manifest.json";
 inline constexpr std::chrono::minutes kUpdateInterval{15};
 

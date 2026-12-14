@@ -224,23 +224,6 @@ jobs:
           notes="$RUNNER_TEMP/notes.md"
           gh_retry gh release upload latest dist/manifest.json dist/SHA256SUMS --repo "$RELEASE_REPO" --clobber
           gh_retry gh release edit latest --repo "$RELEASE_REPO" --title "latest $GMNEW_VERSION" --notes-file "$notes" --latest --prerelease=false
-      - name: Move latest tag
-        if: steps.head.outputs.current == 'true'
-        run: |
-          gh_retry() { for n in 1 2 3 4 5; do "$@" && return 0; echo "retry $n for $1" >&2; sleep $((n * 5)); done; return 1; }
-          tag_probe="$RUNNER_TEMP/latest-tag.sha"
-          tag_err="$RUNNER_TEMP/latest-tag.err"
-          read_latest_tag() {
-            if gh api "repos/$RELEASE_REPO/git/ref/tags/latest" --jq .object.sha > "$tag_probe" 2> "$tag_err"; then return 0; fi
-            if grep -q 'HTTP 404' "$tag_err"; then : > "$tag_probe"; return 0; fi
-            return 1
-          }
-          gh_retry read_latest_tag || { echo "cannot read the latest tag ref" >&2; cat "$tag_err" >&2; exit 1; }
-          if [ -s "$tag_probe" ]; then
-            gh_retry gh api -X PATCH "repos/$RELEASE_REPO/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true
-          else
-            gh_retry gh api -X POST "repos/$RELEASE_REPO/git/refs" -f ref=refs/tags/latest -f sha="$GITHUB_SHA"
-          fi
       - name: Prune old builds
         if: steps.head.outputs.current == 'true'
         run: |
