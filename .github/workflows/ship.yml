@@ -45,7 +45,7 @@ jobs:
       - name: Configure and build
         shell: bash
         run: |
-          export CCACHE_DIR="$HOME/.cache/ccache" CCACHE_MAXSIZE=4G CCACHE_LOGFILE="$RUNNER_TEMP/ccache.log"
+          export CCACHE_DIR="$HOME/.cache/ccache" CCACHE_MAXSIZE=4G CCACHE_LOGFILE="$RUNNER_TEMP/ccache.log" CCACHE_BASEDIR="$GITHUB_WORKSPACE" CCACHE_NOHASHDIR=1
           ccache -z
           cmake --preset release -B "$BUILD" -DGMNEW_VERSION="$GMNEW_VERSION" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
@@ -227,7 +227,7 @@ jobs:
       - name: Configure and build asan
         shell: bash
         run: |
-          export CCACHE_DIR="$HOME/.cache/ccache" CCACHE_MAXSIZE=4G
+          export CCACHE_DIR="$HOME/.cache/ccache" CCACHE_MAXSIZE=4G CCACHE_BASEDIR="$GITHUB_WORKSPACE" CCACHE_NOHASHDIR=1
           cmake --preset asan -B build/asan -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --build build/asan --target gm gm-core -j "$(nproc)"
       - uses: actions/download-artifact@v4
