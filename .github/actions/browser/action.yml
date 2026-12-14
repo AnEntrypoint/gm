@@ -11,6 +11,7 @@ runs:
       shell: bash
       run: |
         dir="$RUNNER_TEMP/playwright-chromium"
+        sudo sh -c 'rm -f /etc/apt/sources.list.d/*microsoft*' || true
         mkdir -p "$dir" && cd "$dir"
         npm init -y >/dev/null
         npm install --no-audit --no-fund playwright-core@1.65.0

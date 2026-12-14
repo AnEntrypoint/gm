@@ -576,6 +576,7 @@ UpdateResult update_once(const UpdatePolicy& policy, UpdateResult result) {
         return current_build(std::move(result), policy, "already current");
 
     auto reply = policy.fetch(policy.url, state.manifest.empty() ? std::string() : state.etag, staging);
+    if (!reply && policy.url == kDefaultUpdateUrl) reply = policy.fetch(std::string(kLegacyUpdateUrl), state.manifest.empty() ? std::string() : state.etag, staging);
     if (!reply) return failed(std::move(result), reply.error());
     if (reply->not_modified) {
         state.checked_ms = now_ms();
