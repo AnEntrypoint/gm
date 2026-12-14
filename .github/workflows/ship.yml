@@ -54,6 +54,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p out/build
+          cp -a "$BUILD/CMakeCache.txt" out/build/
           cp -a "$BUILD/native/components/host" out/build/host
           rm -f out/build/host/libgm_host.a
           mkdir -p out/build/tool && cp -a "$BUILD/native/components/tool/gm-tool" out/build/tool/
@@ -86,6 +87,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$BUILD/native/components/tool"
+          cp -a "$BUILD-staged/build/CMakeCache.txt" "$BUILD/CMakeCache.txt"
           cp -a "$BUILD-staged/build/host" "$BUILD/native/components/host"
           cp -a "$BUILD-staged/build/tool/gm-tool" "$BUILD/native/components/tool/gm-tool"
           chmod +x "$BUILD/native/components/host/gm" "$BUILD/native/components/host/gm-core" "$BUILD/native/components/tool/gm-tool"
@@ -123,6 +125,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$BUILD/native/components/tool"
+          cp -a "$BUILD-staged/build/CMakeCache.txt" "$BUILD/CMakeCache.txt"
           cp -a "$BUILD-staged/build/host" "$BUILD/native/components/host"
           cp -a "$BUILD-staged/build/tool/gm-tool" "$BUILD/native/components/tool/gm-tool"
           chmod +x "$BUILD/native/components/host/gm" "$BUILD/native/components/host/gm-core" "$BUILD/native/components/tool/gm-tool"
@@ -138,9 +141,13 @@ jobs:
         shell: bash
         env:
           GM_CHECK_JOBS: "1"
+          GM_PHASE_B_SHARD: 1/1
+          GM_PHASE_B_PLAN: ${{ runner.temp }}/empty-plan.txt
           GM_PHASE_B_ONLY: check-idle-cpu check-worker-growth
           TMPDIR: ${{ runner.temp }}
-        run: $BUILD/native/components/tool/gm-tool phase-b $BUILD
+        run: |
+          : > "$GM_PHASE_B_PLAN"
+          $BUILD/native/components/tool/gm-tool phase-b $BUILD
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -165,6 +172,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$BUILD/native/components/tool"
+          cp -a "$BUILD-staged/build/CMakeCache.txt" "$BUILD/CMakeCache.txt"
           cp -a "$BUILD-staged/build/host" "$BUILD/native/components/host"
           cp -a "$BUILD-staged/build/tool/gm-tool" "$BUILD/native/components/tool/gm-tool"
           chmod +x "$BUILD/native/components/host/gm" "$BUILD/native/components/host/gm-core" "$BUILD/native/components/tool/gm-tool"
@@ -172,9 +180,13 @@ jobs:
       - name: Update rows on the committed tree
         shell: bash
         env:
+          GM_PHASE_B_SHARD: 1/1
+          GM_PHASE_B_PLAN: ${{ runner.temp }}/empty-plan.txt
           GM_PHASE_B_ONLY: check-update-checkout check-update-checked check-handover-in-flight check-relay-reexec
           TMPDIR: ${{ runner.temp }}
-        run: $BUILD/native/components/tool/gm-tool phase-b $BUILD
+        run: |
+          : > "$GM_PHASE_B_PLAN"
+          $BUILD/native/components/tool/gm-tool phase-b $BUILD
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -184,6 +196,7 @@ jobs:
           retention-days: 2
 
   asan:
+    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
