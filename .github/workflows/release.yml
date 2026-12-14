@@ -34,7 +34,7 @@ jobs:
           - os: macos-15-intel
             preset: x64-macos-release
             target: x64-macos
-            ccache: true
+            ccache: false
             extra: -DCMAKE_OSX_ARCHITECTURES=x86_64
             minutes: 75
           - os: macos-15
