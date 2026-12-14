@@ -215,6 +215,13 @@ std::optional<std::string> check_playwriter_launch(const fs::path& dir) {
     return std::nullopt;
 }
 
+bool playwriter_head_is_pin(const fs::path& dir) {
+    std::ifstream head(dir / ".git" / "HEAD");
+    std::string sha;
+    std::getline(head, sha);
+    return sha.rfind(kPlaywriterPin, 0) == 0;
+}
+
 bool playwriter_has_pin(const std::string& repo) {
     const auto probe = proc::run({"git", "-C", repo, "cat-file", "-e", std::string(kPlaywriterPin) + "^{commit}"}, fs::path(repo), {}, 20000);
     return probe.started && probe.exit_code == 0;
@@ -235,7 +242,7 @@ std::optional<std::string> install_playwriter_files(const fs::path& root) {
     std::ifstream known(pin_file);
     std::string pinned;
     std::getline(known, pinned);
-    const bool present = pinned == kPlaywriterPin && fs::exists(dir / "bin" / "playwriter-project");
+    const bool present = pinned == kPlaywriterPin && fs::exists(dir / "bin" / "playwriter-project") && playwriter_head_is_pin(dir);
     const std::vector<std::string> stale = present ? playwriter_missing_hooks(dir) : std::vector<std::string>{};
     std::error_code installed_ec;
     if (present && only_launcher_missing(stale) && fs::exists(dir / "node_modules" / "playwriter" / "bin.js", installed_ec)) {
@@ -293,6 +300,12 @@ std::optional<std::string> install_playwriter_files(const fs::path& root) {
         return "playwriter " + std::string(kPlaywriterPin) + " installed, but these hooks are missing in " + dir.string() + " after patch-package: " + names;
     }
     if (auto error = link_playwriter_command(dir)) return error;
+    if (!playwriter_head_is_pin(dir)) {
+        std::ifstream seen(dir / ".git" / "HEAD");
+        std::string text;
+        std::getline(seen, text);
+        return "playwriter in " + dir.string() + " is not at the pin " + std::string(kPlaywriterPin) + " (HEAD file: " + text + ")";
+    }
     std::ofstream(pin_file) << kPlaywriterPin << "\n";
     std::string longest;
     for (const auto& [name, ms] : wall) {
@@ -560,6 +573,11 @@ int run_install_command(const HostArgs& args) {
     print_server_entry(args, fs::exists(stable) ? stable : stable_executable(current_executable()));
     std::cout << "files touched: 0\n";
     return 0;
+}
+
+
+std::optional<std::string> follow_playwriter(const fs::path& root) {
+    return install_playwriter(root);
 }
 
 }

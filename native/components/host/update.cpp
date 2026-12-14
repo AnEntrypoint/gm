@@ -673,7 +673,16 @@ UpdateResult update_now(const UpdatePolicy& policy) {
     UpdateResult result;
     result.from = policy.current_version;
     try {
-        return update_once(policy, result);
+        UpdateResult done = update_once(policy, result);
+        if (policy.enabled) {
+            if (const auto root = install_root_of(policy.install_dir); root && fs::is_directory(*root / "pw")) {
+                if (auto error = follow_playwriter(*root)) {
+                    done.ok = false;
+                    done.error = "playwriter did not follow the pin: " + *error;
+                }
+            }
+        }
+        return done;
     } catch (const std::exception& error) {
         return failed(std::move(result), error.what());
     }
