@@ -2791,7 +2791,7 @@ struct Server::State {
         Value meta = object().set(kRunMeta, s().run_id);
         if (seq) meta.set(kRunSeq, number_of(*seq));
         Value result = object().set("content", std::move(content));
-        if (name == "next_context" || name == "run_code" || name == "finish") result.set("structuredContent", out);
+        if (name == "next_context" || name == "finish") result.set("structuredContent", out);
         return result.set("isError", !is_ok(out)).set("_meta", std::move(meta));
     }
 

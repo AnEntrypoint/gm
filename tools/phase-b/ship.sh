@@ -22,7 +22,7 @@ TREE=$(git rev-parse --short HEAD)
 KEY=$(git rev-parse HEAD:native):$(git rev-parse HEAD:defaults)
 PASS_KEY=$(sed -n 3p build/release/phase-b.pass 2>/dev/null)
 SHARDS_KEYED=1
-for shard in 1 2 3 4; do [ "$(sed -n 3p "$BUILD/phase-b-shard-$shard-of-4.pass" 2>/dev/null)" = "$KEY" ] || SHARDS_KEYED=0; done
+for shard in 1 2 3 4 5 6 7 8; do [ "$(sed -n 3p "$BUILD/phase-b-shard-$shard-of-8.pass" 2>/dev/null)" = "$KEY" ] || SHARDS_KEYED=0; done
 EDGEJS_KEY=$(sh tools/edgejs/key.sh)
 EDGEJS_KEYED=${SHARED_EDGEJS_DIR:-/workspace/tmp/edge/$EDGEJS_KEY}
 sh tools/edgejs/populate.sh /workspace/tmp/gm/edgejs "$EDGEJS_KEYED" >/dev/null 2>&1 || true
@@ -60,12 +60,12 @@ PW_SOURCE=$(readlink -f "$HOME/.gmnew/pw" 2>/dev/null)
 GATE_TREE=$TREE-timing GATE_EXCLUSIVE=1 part gm-ship-timing bash -o pipefail -c "HOME=$SCRATCH/ship-timing-home GMNEW_PLAYWRITER_SOURCE=$PW_SOURCE $BUILD/native/components/host/gm install --local $BUILD --source . 2>&1 | tee $SCRATCH/ship-timing-install.log || exit 1; HOME=$SCRATCH/ship-timing-home GMNEW_AUTO_UPDATE=0 $BUILD/native/components/tool/gm-tool check $BUILD/native/components/host/gm $TIMING"
 parts_failed=0
 (GATE_TREE=$TREE-asan part gm-ship-asan sh -c "cmake --build build/asan --target gm gm-core -j2 && env -u LD_PRELOAD GMNEW_ASAN_PROBE=1 GM_CHECK_DEADLINE_S=900 $BUILD/native/components/tool/gm-tool check build/asan/native/components/host/gm $ASAN") || { echo "SHIP_PART gm-ship-asan failed"; parts_failed=1; }
-for shard in 1 2 3 4; do
-  (GM_CHECK_JOBS=${GM_CHECK_JOBS:-$(nproc)} GATE_TREE=$TREE-shard$shard GM_PHASE_B_SHARD=$shard/4 GM_PHASE_B_PLAN="$PWD/tools/phase-b/shard-plan.txt" GM_PHASE_B_ELSEWHERE="$TIMING $COPY $ASAN" part gm-ship-$shard "$BUILD/native/components/tool/gm-tool" phase-b "$BUILD") || { echo "SHIP_PART gm-ship-$shard failed"; parts_failed=1; }
+for shard in 1 2 3 4 5 6 7 8; do
+  (GM_CHECK_JOBS=${GM_CHECK_JOBS:-$(nproc)} GATE_TREE=$TREE-shard$shard GM_PHASE_B_SHARD=$shard/8 GM_PHASE_B_PLAN="$PWD/tools/phase-b/shard-plan.txt" GM_PHASE_B_ELSEWHERE="$TIMING $COPY $ASAN" part gm-ship-$shard "$BUILD/native/components/tool/gm-tool" phase-b "$BUILD") || { echo "SHIP_PART gm-ship-$shard failed"; parts_failed=1; }
 done
 [ "$parts_failed" = 0 ] || exit 1
-for shard in 1 2 3 4; do
-  [ "$(sed -n 3p "$BUILD/phase-b-shard-$shard-of-4.pass" 2>/dev/null)" = "$KEY" ] || { echo "SHIP_PART shard $shard does not name build key $KEY"; exit 1; }
+for shard in 1 2 3 4 5 6 7 8; do
+  [ "$(sed -n 3p "$BUILD/phase-b-shard-$shard-of-8.pass" 2>/dev/null)" = "$KEY" ] || { echo "SHIP_PART shard $shard does not name build key $KEY"; exit 1; }
 done
 push_step() {
   for n in 1 2 3 4 5; do

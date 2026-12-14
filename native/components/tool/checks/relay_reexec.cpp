@@ -231,7 +231,8 @@ CheckResult check_relay_reexec(const std::string& binary) {
 
         const std::int64_t ran_id = session.send("tools/call", json::Object{{"name", "run_code"}, {"arguments", json::Object{{"body", "return 6 * 7"}}}});
         const auto ran_reply = session.await_reply(ran_id, kReplyWait);
-        const json::Value* ran = ran_reply ? value_at(*ran_reply, "result.structuredContent") : nullptr;
+        const json::Value ran_env = ran_reply ? reply_envelope(*ran_reply) : json::Value();
+        const json::Value* ran = ran_reply ? &ran_env : nullptr;
         const json::Value ran_value = ran ? *ran : json::Value(json::Object{});
         const json::Value* ran_ok = ran_value.find("ok");
         if (!(ran_ok && ran_ok->is_bool() && ran_ok->as_bool() && text_at(ran_value, "output") == "42"))

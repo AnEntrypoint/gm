@@ -74,7 +74,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -93,11 +93,11 @@ jobs:
           cp -a "$BUILD-staged/build/tool/gm-tool" "$BUILD/native/components/tool/gm-tool"
           chmod +x "$BUILD/native/components/host/gm" "$BUILD/native/components/host/gm-core" "$BUILD/native/components/tool/gm-tool"
       - uses: ./.github/actions/browser
-      - name: Phase B shard ${{ matrix.shard }} of 4
+      - name: Phase B shard ${{ matrix.shard }} of 8
         shell: bash
         env:
           GM_CHECK_JOBS: "4"
-          GM_PHASE_B_SHARD: ${{ matrix.shard }}/4
+          GM_PHASE_B_SHARD: ${{ matrix.shard }}/8
           GM_PHASE_B_PLAN: ${{ github.workspace }}/tools/phase-b/shard-plan.txt
           GM_PHASE_B_ELSEWHERE: ${{ env.ELSEWHERE }}
           TMPDIR: ${{ runner.temp }}
@@ -107,7 +107,7 @@ jobs:
         with:
           name: shard-pass-${{ matrix.shard }}
           path: |
-            ${{ env.BUILD }}/phase-b-shard-${{ matrix.shard }}-of-4.pass
+            ${{ env.BUILD }}/phase-b-shard-${{ matrix.shard }}-of-8.pass
             ${{ env.BUILD }}/phase-b-logs
           if-no-files-found: ignore
           retention-days: 2
@@ -271,5 +271,5 @@ jobs:
           name: ship-markers
           path: |
             build/release/phase-b.pass
-            ${{ env.BUILD }}/phase-b-shard-*-of-4.pass
+            ${{ env.BUILD }}/phase-b-shard-*-of-8.pass
           retention-days: 30
