@@ -1,0 +1,259 @@
+name: ship
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ship-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BUILD: build/rel-edge
+  ELSEWHERE: check-idle-cpu check-worker-growth check-update-checkout check-update-checked check-handover-in-flight check-relay-reexec check-asan-retention
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Version
+        shell: bash
+        run: echo "GMNEW_VERSION=${GITHUB_SHA:0:7}-1" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/ninja
+      - name: ccache
+        run: sudo apt-get install -y -qq ccache
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.BUILD }}/edgejs
+          key: edgejs-${{ hashFiles('tools/edgejs/**') }}
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-release-${{ hashFiles('native/**', 'defaults/**', 'cmake/**', 'CMakeLists.txt', 'CMakePresets.json', 'tools/edgejs/**') }}
+          restore-keys: ccache-release-
+      - name: Configure and build
+        shell: bash
+        run: |
+          export CCACHE_DIR="$HOME/.cache/ccache" CCACHE_MAXSIZE=4G
+          cmake --preset release -B "$BUILD" -DGMNEW_VERSION="$GMNEW_VERSION" \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build "$BUILD" -j "$(nproc)"
+          ccache -s | head -3
+      - name: Package the build for the checks
+        shell: bash
+        run: |
+          mkdir -p out/build
+          cp -a "$BUILD/native/components/host" out/build/host
+          rm -f out/build/host/libgm_host.a
+          mkdir -p out/build/tool && cp -a "$BUILD/native/components/tool/gm-tool" out/build/tool/
+          cp -a "$BUILD/gmnew" out/build/ 2>/dev/null || true
+          find out -type f | head -20
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-release
+          path: out
+          retention-days: 2
+          compression-level: 1
+
+  shard:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-release
+          path: ${{ env.BUILD }}-staged
+      - name: Lay out the build
+        shell: bash
+        run: |
+          mkdir -p "$BUILD/native/components/tool"
+          cp -a "$BUILD-staged/build/host" "$BUILD/native/components/host"
+          cp -a "$BUILD-staged/build/tool/gm-tool" "$BUILD/native/components/tool/gm-tool"
+          chmod +x "$BUILD/native/components/host/gm" "$BUILD/native/components/host/gm-core" "$BUILD/native/components/tool/gm-tool"
+      - uses: ./.github/actions/browser
+      - name: Phase B shard ${{ matrix.shard }} of 4
+        shell: bash
+        env:
+          GM_CHECK_JOBS: "4"
+          GM_PHASE_B_SHARD: ${{ matrix.shard }}/4
+          GM_PHASE_B_PLAN: ${{ github.workspace }}/tools/phase-b/shard-plan.txt
+          GM_PHASE_B_ELSEWHERE: ${{ env.ELSEWHERE }}
+          TMPDIR: ${{ runner.temp }}
+        run: $BUILD/native/components/tool/gm-tool phase-b $BUILD
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shard-pass-${{ matrix.shard }}
+          path: |
+            ${{ env.BUILD }}/phase-b-shard-${{ matrix.shard }}-of-4.pass
+            ${{ env.BUILD }}/phase-b-logs
+          if-no-files-found: ignore
+          retention-days: 2
+
+  timing:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-release
+          path: ${{ env.BUILD }}-staged
+      - name: Lay out the build
+        shell: bash
+        run: |
+          mkdir -p "$BUILD/native/components/tool"
+          cp -a "$BUILD-staged/build/host" "$BUILD/native/components/host"
+          cp -a "$BUILD-staged/build/tool/gm-tool" "$BUILD/native/components/tool/gm-tool"
+          chmod +x "$BUILD/native/components/host/gm" "$BUILD/native/components/host/gm-core" "$BUILD/native/components/tool/gm-tool"
+      - uses: ./.github/actions/browser
+      - name: Install the playwriter launcher the checks use
+        shell: bash
+        env:
+          HOME: ${{ runner.temp }}/ship-home
+        run: |
+          mkdir -p "$HOME"
+          "$BUILD/native/components/host/gm" install --local "$BUILD" --source .
+      - name: Timing checks, alone on the runner
+        shell: bash
+        env:
+          GM_CHECK_JOBS: "1"
+          GM_PHASE_B_ONLY: check-idle-cpu check-worker-growth
+          TMPDIR: ${{ runner.temp }}
+        run: $BUILD/native/components/tool/gm-tool phase-b $BUILD
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: timing-logs
+          path: ${{ env.BUILD }}/phase-b-logs
+          if-no-files-found: ignore
+          retention-days: 2
+
+  copy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-release
+          path: ${{ env.BUILD }}-staged
+      - name: Lay out the build
+        shell: bash
+        run: |
+          mkdir -p "$BUILD/native/components/tool"
+          cp -a "$BUILD-staged/build/host" "$BUILD/native/components/host"
+          cp -a "$BUILD-staged/build/tool/gm-tool" "$BUILD/native/components/tool/gm-tool"
+          chmod +x "$BUILD/native/components/host/gm" "$BUILD/native/components/host/gm-core" "$BUILD/native/components/tool/gm-tool"
+      - uses: ./.github/actions/browser
+      - name: Update rows on the committed tree
+        shell: bash
+        env:
+          GM_PHASE_B_ONLY: check-update-checkout check-update-checked check-handover-in-flight check-relay-reexec
+          TMPDIR: ${{ runner.temp }}
+        run: $BUILD/native/components/tool/gm-tool phase-b $BUILD
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: copy-logs
+          path: ${{ env.BUILD }}/phase-b-logs
+          if-no-files-found: ignore
+          retention-days: 2
+
+  asan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/ninja
+      - name: ccache
+        run: sudo apt-get install -y -qq ccache
+      - uses: actions/cache@v4
+        with:
+          path: build/asan/edgejs
+          key: edgejs-asan-${{ hashFiles('tools/edgejs/**') }}
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-asan-${{ hashFiles('native/**', 'defaults/**', 'cmake/**', 'CMakeLists.txt', 'CMakePresets.json', 'tools/edgejs/**') }}
+          restore-keys: ccache-asan-
+      - name: Configure and build asan
+        shell: bash
+        run: |
+          export CCACHE_DIR="$HOME/.cache/ccache" CCACHE_MAXSIZE=4G
+          cmake --preset asan -B build/asan -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build build/asan --target gm gm-core -j "$(nproc)"
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-release
+          path: ${{ env.BUILD }}-staged
+      - name: Stack-use-after-return check on the asan build
+        shell: bash
+        env:
+          GMNEW_ASAN_PROBE: "1"
+          GM_CHECK_DEADLINE_S: "900"
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          chmod +x "$BUILD-staged/build/tool/gm-tool"
+          env -u LD_PRELOAD "$BUILD-staged/build/tool/gm-tool" check build/asan/native/components/host/gm check-asan-retention
+
+  gate:
+    needs: [build, shard, timing, copy, asan]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-release
+          path: ${{ env.BUILD }}-staged
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: shard-pass-*
+          path: ${{ env.BUILD }}
+          merge-multiple: true
+      - name: Every shard names HEAD's build key
+        shell: bash
+        run: |
+          chmod +x "$BUILD-staged/build/tool/gm-tool"
+          mkdir -p "$BUILD/native/components/tool" && cp "$BUILD-staged/build/tool/gm-tool" "$BUILD/native/components/tool/gm-tool"
+          "$BUILD/native/components/tool/gm-tool" shard-check "$BUILD"
+      - name: Write the release pass for HEAD's build key
+        shell: bash
+        run: |
+          mkdir -p build/release
+          key="$(git rev-parse HEAD:native):$(git rev-parse HEAD:defaults)"
+          printf '%s\n%s\n%s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})" "$key" > build/release/phase-b.pass
+          cat build/release/phase-b.pass
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ship-markers
+          path: |
+            build/release/phase-b.pass
+            ${{ env.BUILD }}/phase-b-shard-*-of-4.pass
+          retention-days: 30
