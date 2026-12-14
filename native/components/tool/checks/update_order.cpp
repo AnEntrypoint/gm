@@ -102,8 +102,10 @@ CheckResult check_update_order(const std::string& binary) {
     const fs::path archive = scratch / archive_name;
     std::error_code ec;
     for (const char* name : {"leaves", "skills", "defaults"}) fs::create_directories(staged / name, ec);
-    std::ofstream(staged / "gm") << "placeholder\n";
-    std::ofstream(staged / "gm-core") << "placeholder\n";
+    std::ofstream(staged / "gm") << "#!/bin/sh\necho placeholder\n";
+    std::ofstream(staged / "gm-core") << "#!/bin/sh\necho placeholder\n";
+    make_executable(staged / "gm");
+    make_executable(staged / "gm-core");
     if (!succeeded(proc::run({"tar", "-czf", archive.string(), "-C", pack.string(), staged.filename().string()}, {}, {}, kRunLimitMs))) {
         result.failures.push_back("could not pack the placeholder archive " + archive.string());
         return result;

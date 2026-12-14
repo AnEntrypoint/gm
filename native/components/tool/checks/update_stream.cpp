@@ -178,7 +178,8 @@ CheckResult check_update_stream(const std::string& binary) {
     const std::string offered = "ffff333-7";
     std::ofstream(staged / "gm") << "#!/bin/sh\necho \"" << offered << " (ffff333) " << (*built + 2 * kCommitStep) << "\"\n";
     make_executable(staged / "gm");
-    std::ofstream(staged / "gm-core") << "placeholder\n";
+    std::ofstream(staged / "gm-core") << "#!/bin/sh\necho placeholder\n";
+    make_executable(staged / "gm-core");
     if (!succeeded(proc::run({"tar", "-czf", archive.string(), "-C", pack.string(), staged.filename().string()}, {}, {}, kRunLimitMs))) {
         result.failures.push_back("could not pack the release archive " + archive.string());
         return result;
