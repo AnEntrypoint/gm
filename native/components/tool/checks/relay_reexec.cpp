@@ -158,9 +158,8 @@ CheckResult check_relay_reexec(const std::string& binary) {
         std::ofstream(published / "manifest.json") << json::dump(manifest);
 
         const fs::path install = scratch / "install";
-        fs::copy(stage, install, fs::copy_options::recursive, ec);
-        if (ec) {
-            result.failures.push_back("could not copy the install: " + ec.message());
+        if (const std::string error = support::stage_versioned_install(host, repo, install, version); !error.empty()) {
+            result.failures.push_back("could not stage the install: " + error);
             return;
         }
         const fs::path home = scratch / "home";
@@ -171,11 +170,11 @@ CheckResult check_relay_reexec(const std::string& binary) {
         std::ofstream(quiet) << R"({"mcpServers":{"playwriter":{"disabled":true}}})";
 
         const std::string manifest_url = "file://" + (published / "manifest.json").string();
-        Session session(std::vector<std::string>{"env", "-u", "GMNEW_AUTO_UPDATE", "GMNEW_UPDATE_URL=" + manifest_url, (install / "gm").string(), "serve",
+        Session session(std::vector<std::string>{"env", "-u", "GMNEW_AUTO_UPDATE", "GMNEW_UPDATE_URL=" + manifest_url, (install / "current" / "gm").string(), "serve",
                                                  "--workspace", workspace.string(), "--run-dir", (workspace / "run").string(), "--mcp-config", quiet.string()},
                         workspace, home, 240000);
         if (!session.started()) {
-            result.failures.push_back("the installed gm did not start from " + (install / "gm").string());
+            result.failures.push_back("the installed gm did not start from " + (install / "current" / "gm").string());
             return;
         }
         Marks marks;
