@@ -548,7 +548,7 @@ Value feed_of(const EventAt& at, std::uint64_t count, std::uint64_t shown, SentF
     Value items = array();
     for (auto& item : plan.items) {
         mark_repeats(item, sent);
-        items.push(std::move(item));
+        items.push(Value(json::dump(item)));
     }
     std::size_t records = items.as_array().size();
     return object()
@@ -586,11 +586,9 @@ Value checks_of(const CheckTally& tally) {
     if (ranked.size() > kRepeatedCheckRows) ranked.resize(kRepeatedCheckRows);
     json::Array out;
     for (const CheckRow* row : ranked) {
-        out.push_back(object()
-                          .set("command", row->command)
-                          .set("count", number_of(row->count))
-                          .set("totalMs", number_of(static_cast<std::uint64_t>(std::llround(row->total_ms))))
-                          .set("lastMs", number_of(static_cast<std::uint64_t>(std::llround(row->last_ms)))));
+        const auto total = static_cast<std::uint64_t>(std::llround(row->total_ms));
+        const auto last = static_cast<std::uint64_t>(std::llround(row->last_ms));
+        out.push_back(Value(row->command + " count=" + std::to_string(row->count) + " totalMs=" + std::to_string(total) + " lastMs=" + std::to_string(last)));
     }
     return Value(std::move(out));
 }

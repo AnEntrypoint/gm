@@ -4,6 +4,8 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <optional>
+#include <string>
 #include <system_error>
 
 namespace gm::tool {
@@ -15,17 +17,27 @@ constexpr const char* kRepeated = "echo gm-repeated-check";
 constexpr const char* kOnce = "echo gm-single-check";
 constexpr const char* kJob = "echo gm-job-check";
 
-const json::Value* row_for(const json::Value& checks, const std::string& command) {
-    if (!checks.is_array()) return nullptr;
+std::optional<std::string> row_for(const json::Value& checks, const std::string& command) {
+    if (!checks.is_array()) return std::nullopt;
     for (const json::Value& row : checks.as_array()) {
-        if (text_at(row, "command") == command) return &row;
+        if (!row.is_string()) continue;
+        const std::string& line = row.as_string();
+        if (line.rfind(command + " ", 0) == 0) return line;
     }
-    return nullptr;
+    return std::nullopt;
 }
 
-bool count_is(const json::Value* row, double expected) {
-    const json::Value* count = row != nullptr ? value_at(*row, "count") : nullptr;
-    return count != nullptr && count->is_number() && count->as_number() == expected;
+std::optional<long long> field_of(const std::string& line, const std::string& key) {
+    const std::string marker = " " + key + "=";
+    const std::size_t at = line.find(marker);
+    if (at == std::string::npos) return std::nullopt;
+    return std::stoll(line.substr(at + marker.size()));
+}
+
+bool count_is(const std::optional<std::string>& row, long long expected) {
+    if (!row) return false;
+    const std::optional<long long> count = field_of(*row, "count");
+    return count && *count == expected;
 }
 
 bool flag_true(const json::Value& value, const std::string& dotted) {
@@ -33,11 +45,9 @@ bool flag_true(const json::Value& value, const std::string& dotted) {
     return found != nullptr && found->is_bool() && found->as_bool();
 }
 
-bool timed(const json::Value* row) {
-    if (row == nullptr) return false;
-    const json::Value* total = value_at(*row, "totalMs");
-    const json::Value* last = value_at(*row, "lastMs");
-    return total != nullptr && total->is_number() && last != nullptr && last->is_number();
+bool timed(const std::optional<std::string>& row) {
+    if (!row) return false;
+    return field_of(*row, "totalMs").has_value() && field_of(*row, "lastMs").has_value();
 }
 
 }
@@ -69,14 +79,14 @@ CheckResult check_repeated_checks(const std::string& binary) {
             const json::Value empty;
             const json::Value& rows = checks != nullptr ? *checks : empty;
             if (json::dump(reply).find("\"kind\":\"check\"") != std::string::npos) result.failures.push_back("a check event is in the raw feed of next_context");
-            const json::Value* repeated = row_for(rows, kRepeated);
-            if (repeated == nullptr) result.failures.push_back("next_context does not list the repeated command: " + json::dump(rows).substr(0, 400));
-            if (!count_is(repeated, 3)) result.failures.push_back("the repeated command's count is not 3: " + (repeated != nullptr ? json::dump(*repeated).substr(0, 200) : std::string("missing")));
+            const auto repeated = row_for(rows, kRepeated);
+            if (!repeated) result.failures.push_back("next_context does not list the repeated command: " + json::dump(rows).substr(0, 400));
+            if (!count_is(repeated, 3)) result.failures.push_back("the repeated command's count is not 3: " + repeated.value_or(std::string("missing")));
             if (!timed(repeated)) result.failures.push_back("the repeated command has no wall time");
-            const json::Value* job = row_for(rows, kJob);
-            if (!count_is(job, 2)) result.failures.push_back("the job command's count is not 2 after two job ends: " + (job != nullptr ? json::dump(*job).substr(0, 200) : std::string("missing")));
+            const auto job = row_for(rows, kJob);
+            if (!count_is(job, 2)) result.failures.push_back("the job command's count is not 2 after two job ends: " + job.value_or(std::string("missing")));
             if (!timed(job)) result.failures.push_back("the job command has no wall time");
-            if (row_for(rows, kOnce) != nullptr) result.failures.push_back("a command run once is listed as repeated: " + json::dump(rows).substr(0, 400));
+            if (row_for(rows, kOnce)) result.failures.push_back("a command run once is listed as repeated: " + json::dump(rows).substr(0, 400));
         }
         session.stop();
     }

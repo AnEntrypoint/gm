@@ -35,8 +35,10 @@ jobs:
         run: sudo apt-get install -y -qq ccache
       - uses: actions/cache@v4
         with:
-          path: ${{ env.BUILD }}/edgejs
-          key: edgejs-${{ hashFiles('tools/edgejs/**') }}
+          path: |
+            ${{ env.BUILD }}/edgejs
+            ${{ env.BUILD }}/native/components/edgejs/gm_edgejs_external-prefix
+          key: edgejs2-${{ hashFiles('tools/edgejs/**') }}
       - uses: actions/cache@v4
         with:
           path: ~/.cache/ccache
