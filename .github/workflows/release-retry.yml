@@ -28,4 +28,4 @@ jobs:
           fi
           echo "rerunning jobs that never got a runner:"
           echo "$unstarted"
-          gh run rerun "$RUN_ID" --failed
+          gh run rerun "$RUN_ID" --failed --repo "$REPO"
