@@ -12,6 +12,15 @@
 #include <system_error>
 #include <thread>
 #include <vector>
+#include <cerrno>
+#include <cstring>
+#include <sstream>
+#if defined(__APPLE__)
+#include <libproc.h>
+#include <sys/proc_info.h>
+#include <sys/sysctl.h>
+#include <sys/types.h>
+#endif
 
 namespace gm::tool {
 namespace {
@@ -61,19 +70,6 @@ std::string read_file_text(const fs::path& file) {
     return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 }
 
-}
-
-#if defined(__APPLE__)
-#include <libproc.h>
-#include <sys/proc_info.h>
-#include <sys/sysctl.h>
-#include <cerrno>
-#include <cstring>
-#include <sstream>
-#endif
-
-namespace gm::tool {
-namespace {
 
 std::string busy_scan_view(const fs::path& pwdir, long runner_pid) {
 #if defined(__APPLE__)
