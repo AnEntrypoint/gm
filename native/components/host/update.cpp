@@ -161,26 +161,6 @@ std::string megabytes(std::uint64_t bytes) {
     return text.str();
 }
 
-std::optional<std::uint64_t> probe_size(const std::string& url, const fs::path& scratch) {
-    const fs::path probe = scratch / "size.probe";
-    const auto outcome = proc::run({"curl", "-fsSL", "--max-time", "60", "-r", "0-0", "-o", probe.string(), "-D", "-", url}, {}, {}, 90000);
-    std::error_code ec;
-    fs::remove(probe, ec);
-    if (!outcome.started || outcome.exit_code != 0) return std::nullopt;
-    std::optional<std::uint64_t> total;
-    std::istringstream lines(outcome.out);
-    for (std::string line; std::getline(lines, line);) {
-        if (lower(line).rfind("content-range:", 0) != 0) continue;
-        const std::size_t slash = line.rfind('/');
-        if (slash == std::string::npos) continue;
-        const std::string digits(trimmed(line.substr(slash + 1)));
-        std::uint64_t value = 0;
-        const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), value);
-        if (error == std::errc() && end == digits.data() + digits.size()) total = value;
-    }
-    return total;
-}
-
 struct TransferRegistration {
     std::vector<std::shared_ptr<proc::Child>> children;
 
@@ -200,6 +180,39 @@ struct TransferRegistration {
         download_finished.notify_all();
     }
 };
+
+std::optional<std::uint64_t> probe_size(const std::string& url, const fs::path& scratch) {
+    const fs::path probe = scratch / "size.probe";
+    const fs::path headers = scratch / "size.headers";
+    std::error_code ec;
+    fs::remove(headers, ec);
+    auto spawned = proc::Child::spawn({"curl", "-fsSL", "--max-time", "60", "-r", "0-0", "-o", probe.string(), "-D", headers.string(), url});
+    if (!spawned) return std::nullopt;
+    const TransferRegistration registration(std::vector<Transfer>{Transfer{*spawned, probe, 0, probe}});
+    const std::optional<int> exit_code = (*spawned)->wait_for(std::chrono::seconds(90));
+    fs::remove(probe, ec);
+    if (!exit_code) {
+        (*spawned)->kill();
+        (*spawned)->wait_for(std::chrono::seconds(10));
+        fs::remove(headers, ec);
+        return std::nullopt;
+    }
+    const std::string header_text = gm::read_binary(headers);
+    fs::remove(headers, ec);
+    if (*exit_code != 0) return std::nullopt;
+    std::optional<std::uint64_t> total;
+    std::istringstream lines(header_text);
+    for (std::string line; std::getline(lines, line);) {
+        if (lower(line).rfind("content-range:", 0) != 0) continue;
+        const std::size_t slash = line.rfind('/');
+        if (slash == std::string::npos) continue;
+        const std::string digits(trimmed(line.substr(slash + 1)));
+        std::uint64_t value = 0;
+        const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), value);
+        if (error == std::errc() && end == digits.data() + digits.size()) total = value;
+    }
+    return total;
+}
 
 std::optional<std::string> run_transfers(std::vector<Transfer>& transfers, std::uint64_t total, const std::string& label, const UpdateLog& log) {
     const TransferRegistration registration(transfers);
