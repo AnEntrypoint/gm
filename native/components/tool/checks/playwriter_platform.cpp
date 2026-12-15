@@ -117,6 +117,19 @@ std::string busy_scan_view(const fs::path& pwdir, long runner_pid) {
 #endif
 }
 
+std::string current_pin(const fs::path& pw) {
+    std::error_code ec;
+    fs::path dir = pw / "current";
+    if (fs::is_regular_file(dir, ec)) {
+        std::ifstream in(dir);
+        std::string name;
+        std::getline(in, name);
+        while (!name.empty() && (name.back() == '\r' || name.back() == ' ')) name.pop_back();
+        dir = pw / "versions" / name;
+    }
+    return read_file_text(dir / "gm-pin");
+}
+
 std::string npm_view() {
     std::string out;
     for (const std::vector<std::string>& argv : std::vector<std::vector<std::string>>{{"npm", "--version"}, {"cmd.exe", "/c", "npm", "--version"}}) {
@@ -168,7 +181,7 @@ CheckResult check_playwriter_platform(const std::string& binary) {
         fs::remove_all(scratch, ec);
         return result;
     }
-    const std::string pin = read_file_text(pw / "current" / "gm-pin");
+    const std::string pin = current_pin(pw);
 
     const fs::path old_version = pw / "versions" / kOldPin;
     fs::create_directories(old_version / "bin", ec);
@@ -193,7 +206,11 @@ CheckResult check_playwriter_platform(const std::string& binary) {
         std::thread watcher([&] {
             while (watching.load()) {
                 std::error_code watch_ec;
+#if defined(_WIN32)
+                if (!fs::exists(pw / "current", watch_ec)) missing.fetch_add(1);
+#else
                 if (!fs::exists(pw / "bin" / "playwriter-project", watch_ec)) missing.fetch_add(1);
+#endif
                 polls.fetch_add(1);
                 std::this_thread::sleep_for(std::chrono::milliseconds(2));
             }
@@ -204,7 +221,7 @@ CheckResult check_playwriter_platform(const std::string& binary) {
 
         if (!swapped.started || swapped.exit_code != 0) result.failures.push_back("the install that swaps current failed: " + support::failure_text(swapped) + " stderr: " + swapped.err.substr(0, 4000));
         if (missing.load() != 0) result.failures.push_back("the playwriter path was missing " + std::to_string(missing.load()) + " time(s) of " + std::to_string(polls.load()) + " polls during the swap");
-        if (read_file_text(pw / "current" / "gm-pin") != pin) result.failures.push_back("current did not move to the pin " + pin);
+        if (current_pin(pw) != pin) result.failures.push_back("current did not move to the pin " + pin);
         if (runner->wait_for(std::chrono::milliseconds(0))) result.failures.push_back("the node process running from the old version exited during the swap");
         if (!fs::is_directory(old_version, ec)) result.failures.push_back("the old version was removed while a process runs from it; " + busy_scan_view(pw, static_cast<long>(runner->pid())));
 
@@ -213,7 +230,7 @@ CheckResult check_playwriter_platform(const std::string& binary) {
         std::this_thread::sleep_for(std::chrono::milliseconds(500));
         const auto after = install();
         if (!after.started || after.exit_code != 0) result.failures.push_back("the install after the process exited failed: " + support::failure_text(after) + " stderr: " + after.err.substr(0, 4000));
-        if (fs::exists(old_version, ec)) result.failures.push_back("the old version is kept after its process exited");
+        if (fs::exists(old_version, ec)) result.failures.push_back("the old version is kept after its process exited; " + busy_scan_view(pw, 0));
     }
 
 #if !defined(_WIN32)

@@ -17,6 +17,7 @@
 #include <iostream>
 #include <sstream>
 #include <system_error>
+#include <thread>
 
 #if !defined(_WIN32)
 #include <unistd.h>
@@ -436,7 +437,15 @@ std::optional<std::string> switch_playwriter_current(const fs::path& pwdir, cons
     fs::create_directory_symlink(fs::path("versions") / name, next, ec);
     if (ec) return "cannot link " + next.string() + ": " + ec.message();
 #endif
+#if defined(_WIN32)
+    for (int attempt = 0; attempt < 100; ++attempt) {
+        fs::rename(next, pwdir / "current", ec);
+        if (!ec) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+#else
     fs::rename(next, pwdir / "current", ec);
+#endif
     if (ec) return "cannot switch " + (pwdir / "current").string() + ": " + ec.message();
     return std::nullopt;
 }
