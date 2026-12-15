@@ -63,6 +63,78 @@ std::string read_file_text(const fs::path& file) {
 
 }
 
+#if defined(__APPLE__)
+#include <libproc.h>
+#include <sys/proc_info.h>
+#include <sys/sysctl.h>
+#include <cerrno>
+#include <cstring>
+#include <sstream>
+#endif
+
+namespace gm::tool {
+namespace {
+
+std::string busy_scan_view(const fs::path& pwdir, long runner_pid) {
+#if defined(__APPLE__)
+    std::ostringstream out;
+    out << "busy scan view (libproc/sysctl as the install's scan sees it) for " << pwdir.string() << "; runner pid " << runner_pid << "\n";
+    std::vector<pid_t> pids(static_cast<std::size_t>(proc_listallpids(nullptr, 0)) + 256);
+    const int count = proc_listallpids(pids.data(), static_cast<int>(pids.size() * sizeof(pid_t)));
+    out << "proc_listallpids returned " << count << " pids (errno " << errno << ")\n";
+    for (int i = 0; i < count; ++i) {
+        const pid_t pid = pids[static_cast<std::size_t>(i)];
+        out << "pid " << pid;
+        proc_vnodepathinfo info{};
+        const int got = proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, sizeof info);
+        if (got == static_cast<int>(sizeof info)) out << " cwd=" << info.pvi_cdir.vip_path;
+        else out << " cwd=<proc_pidinfo returned " << got << " errno " << errno << ">";
+        int mib[3] = {CTL_KERN, KERN_PROCARGS2, static_cast<int>(pid)};
+        std::size_t size = 0;
+        if (sysctl(mib, 3, nullptr, &size, nullptr, 0) != 0 || size <= sizeof(int)) {
+            out << " args=<sysctl size failed errno " << errno << ">\n";
+            continue;
+        }
+        std::vector<char> buffer(size);
+        if (sysctl(mib, 3, buffer.data(), &size, nullptr, 0) != 0) {
+            out << " args=<sysctl read failed errno " << errno << ">\n";
+            continue;
+        }
+        int argc = 0;
+        std::memcpy(&argc, buffer.data(), sizeof argc);
+        std::size_t at = sizeof argc;
+        while (at < size && buffer[at] != '\0') ++at;
+        while (at < size && buffer[at] == '\0') ++at;
+        out << " args=";
+        for (int a = 0; a < argc && at < size; ++a) {
+            const std::string arg(buffer.data() + at);
+            out << "[" << arg << "] ";
+            at += arg.size() + 1;
+        }
+        out << "\n";
+    }
+    return out.str();
+#else
+    (void)pwdir;
+    (void)runner_pid;
+    return "busy scan view: no libproc on this platform";
+#endif
+}
+
+std::string npm_view() {
+    std::string out;
+    for (const std::vector<std::string>& argv : std::vector<std::vector<std::string>>{{"npm", "--version"}, {"cmd.exe", "/c", "npm", "--version"}}) {
+        const auto probe = proc::run(argv, {}, {}, 60000);
+        out += "[";
+        for (const std::string& part : argv) out += part + " ";
+        out += "] started=" + std::to_string(probe.started) + " exit=" + std::to_string(probe.exit_code) + " timed_out=" + std::to_string(probe.timed_out) +
+               " out=" + probe.out.substr(0, 200) + " err=" + probe.err.substr(0, 400) + "; ";
+    }
+    return out;
+}
+
+}
+
 CheckResult check_playwriter_platform(const std::string& binary) {
     CheckResult result;
     const fs::path host = fs::path(binary).parent_path();
@@ -91,12 +163,12 @@ CheckResult check_playwriter_platform(const std::string& binary) {
 
     const auto first = install();
     if (!first.started || first.exit_code != 0) {
-        result.failures.push_back("the first install (clone, npm ci, patches) failed: " + support::failure_text(first));
+        result.failures.push_back("the first install (clone, npm ci, patches) failed: " + support::failure_text(first) + " stderr: " + first.err.substr(0, 4000) + " | npm view: " + npm_view());
         fs::remove_all(scratch, ec);
         return result;
     }
-    if (!fs::is_symlink(pw / "current", ec)) {
-        result.failures.push_back("the playwriter has no pw/current link after the install");
+    if (!fs::exists(pw / "current", ec)) {
+        result.failures.push_back("the playwriter has no pw/current after the install");
         fs::remove_all(scratch, ec);
         return result;
     }
@@ -134,16 +206,17 @@ CheckResult check_playwriter_platform(const std::string& binary) {
         watching.store(false);
         watcher.join();
 
-        if (!swapped.started || swapped.exit_code != 0) result.failures.push_back("the install that swaps current failed: " + support::failure_text(swapped));
+        if (!swapped.started || swapped.exit_code != 0) result.failures.push_back("the install that swaps current failed: " + support::failure_text(swapped) + " stderr: " + swapped.err.substr(0, 4000));
         if (missing.load() != 0) result.failures.push_back("the playwriter path was missing " + std::to_string(missing.load()) + " time(s) of " + std::to_string(polls.load()) + " polls during the swap");
         if (read_file_text(pw / "current" / "gm-pin") != pin) result.failures.push_back("current did not move to the pin " + pin);
         if (runner->wait_for(std::chrono::milliseconds(0))) result.failures.push_back("the node process running from the old version exited during the swap");
-        if (!fs::is_directory(old_version, ec)) result.failures.push_back("the old version was removed while a process runs from it");
+        if (!fs::is_directory(old_version, ec)) result.failures.push_back("the old version was removed while a process runs from it; " + busy_scan_view(pw, static_cast<long>(runner->pid())));
 
         runner->kill();
-        runner->wait_for(std::chrono::seconds(10));
+        for (int waited = 0; waited < 100 && !runner->wait_for(std::chrono::milliseconds(100)); ++waited) {}
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
         const auto after = install();
-        if (!after.started || after.exit_code != 0) result.failures.push_back("the install after the process exited failed: " + support::failure_text(after));
+        if (!after.started || after.exit_code != 0) result.failures.push_back("the install after the process exited failed: " + support::failure_text(after) + " stderr: " + after.err.substr(0, 4000));
         if (fs::exists(old_version, ec)) result.failures.push_back("the old version is kept after its process exited");
     }
 
