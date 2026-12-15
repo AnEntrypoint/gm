@@ -156,3 +156,4 @@ check-portable-proc-reads 6
 check-scratch-sweep 7
 check-utf16-units 4
 check-serve-entry-connects 1
+check-playwriter-platform 8

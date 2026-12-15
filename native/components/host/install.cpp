@@ -818,7 +818,8 @@ void start_playwriter_cache(const fs::path& root) {
     if (!fs::create_directory(lock, ec) || ec) return;
     const std::string exe = current_executable().string();
     const std::string command = shell_quote(exe) + " playwriter-cache --root " + shell_quote(root.string()) + " </dev/null >>" + shell_quote((modules / "cache.log").string()) + " 2>&1";
-    proc::run({"sh", "-c", "if command -v setsid >/dev/null 2>&1; then setsid -f " + command + "; else (" + command + ") & fi"}, {}, {}, 20000);
+    const std::string detach = "pipe(R, W) or die; my $p = fork; die unless defined $p; if (!$p) { close R; POSIX::setsid(); print W \"1\"; close W; exec { $ARGV[0] } @ARGV or die; } close W; <R>; exit 0;";
+    proc::run({"sh", "-c", "if command -v perl >/dev/null 2>&1; then perl -MPOSIX -e '" + detach + "' -- " + command + "; else (" + command + ") & fi"}, {}, {}, 20000);
 #endif
 }
 
