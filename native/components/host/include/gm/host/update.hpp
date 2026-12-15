@@ -114,11 +114,6 @@ PruneResult prune_versions(const std::filesystem::path& root, const std::string&
 std::optional<std::string> switch_version(const std::filesystem::path& staged_root, const std::filesystem::path& root, const std::string& version, PruneResult* pruned = nullptr);
 std::string describe_prune(const PruneResult& pruned);
 int run_update_command(bool automatic);
-struct PlaywriterFollow {
-    bool deferred = false;
-    std::optional<std::string> error;
-};
-
-PlaywriterFollow follow_playwriter(const std::filesystem::path& root);
+std::optional<std::string> follow_playwriter(const std::filesystem::path& root);
 
 }

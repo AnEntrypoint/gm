@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <map>
+#include <set>
 #include <vector>
 #include <fstream>
 #include <iterator>
@@ -221,28 +222,33 @@ std::optional<std::string> check_playwriter_launch(const fs::path& dir) {
 }
 
 constexpr std::string_view kPlaywriterBusy = "playwriter busy: ";
-constexpr std::string_view kPlaywriterStaging = "pw.next";
-constexpr std::string_view kPlaywriterRetired = "pw.old";
 
-long playwriter_user(const fs::path& dir) {
+long playwriter_user(const fs::path& pwdir) {
 #if defined(_WIN32)
-    (void)dir;
+    (void)pwdir;
     return 0;
 #else
-    const std::string prefix = dir.string() + "/";
     std::error_code ec;
+    const std::string base = fs::weakly_canonical(pwdir, ec).string() + "/";
+    const std::string raw = pwdir.string() + "/";
     for (const fs::directory_entry& entry : fs::directory_iterator("/proc", ec)) {
         const std::string name = entry.path().filename().string();
         if (name.empty() || !std::all_of(name.begin(), name.end(), [](unsigned char c) { return std::isdigit(c) != 0; })) continue;
         const long pid = std::stol(name);
         if (pid == static_cast<long>(::getpid())) continue;
+        std::error_code cwd_ec;
+        const fs::path cwd = fs::read_symlink(entry.path() / "cwd", cwd_ec);
+        const auto under = [&](const std::string& path) {
+            return path.rfind(raw, 0) == 0 || path.rfind(base, 0) == 0 || fs::weakly_canonical(path, cwd_ec).string().rfind(base, 0) == 0;
+        };
+        if (!cwd_ec && !cwd.empty() && under(cwd.string())) return pid;
         std::ifstream cmdline(entry.path() / "cmdline", std::ios::binary);
         const std::string text((std::istreambuf_iterator<char>(cmdline)), std::istreambuf_iterator<char>());
         std::size_t begin = 0;
         while (begin < text.size()) {
             const std::size_t end = text.find('\0', begin);
             const std::string arg = text.substr(begin, end == std::string::npos ? std::string::npos : end - begin);
-            if (arg.rfind(prefix, 0) == 0 || arg == dir.string()) return pid;
+            if (under(arg)) return pid;
             if (end == std::string::npos) break;
             begin = end + 1;
         }
@@ -272,62 +278,110 @@ std::string local_playwriter_source() {
     return playwriter_has_pin(given) ? std::string(given) : std::string{};
 }
 
-std::optional<std::string> install_playwriter_files(const fs::path& root) {
-    const fs::path dir = root / "pw";
-    const fs::path pin_file = dir / "gm-pin";
-    std::ifstream known(pin_file);
-    std::string pinned;
-    std::getline(known, pinned);
-    const bool present = pinned == kPlaywriterPin && fs::exists(dir / "bin" / "playwriter-project") && playwriter_head_is_pin(dir);
-    const std::vector<std::string> stale = present ? playwriter_missing_hooks(dir) : std::vector<std::string>{};
-    const bool unchanged = present && stale.empty();
-    if (!unchanged) {
-        if (const long pid = playwriter_user(dir)) {
-            return std::string(kPlaywriterBusy) + "the playwriter in " + dir.string() + " is in use by process " + std::to_string(pid) +
-                   " (a gate or server started from it); it is replaced when no process runs from it";
-        }
+std::string pinned_of(const fs::path& dir) {
+    std::ifstream in(dir / "gm-pin");
+    std::string text;
+    std::getline(in, text);
+    while (!text.empty() && (text.back() == '\r' || text.back() == ' ')) text.pop_back();
+    return text;
+}
+
+bool playwriter_valid(const fs::path& dir) {
+    std::error_code ec;
+    return pinned_of(dir) == kPlaywriterPin && fs::exists(dir / "bin" / "playwriter-project", ec) && fs::exists(dir / "node_modules", ec) &&
+           playwriter_head_is_pin(dir) && playwriter_missing_hooks(dir).empty();
+}
+
+std::string current_name(const fs::path& pwdir) {
+    std::error_code ec;
+    if (!fs::is_symlink(pwdir / "current", ec)) return {};
+    return fs::read_symlink(pwdir / "current", ec).filename().string();
+}
+
+std::optional<std::string> migrate_playwriter_layout(const fs::path& pwdir) {
+    std::error_code ec;
+    if (!fs::is_directory(pwdir, ec) || fs::exists(pwdir / "current", ec) || fs::is_symlink(pwdir / "current", ec)) return std::nullopt;
+    std::vector<std::string> entries;
+    for (const fs::directory_entry& entry : fs::directory_iterator(pwdir, ec)) {
+        const std::string name = entry.path().filename().string();
+        if (name != "versions") entries.push_back(name);
     }
-    std::error_code installed_ec;
-    if (present && only_launcher_missing(stale) && fs::exists(dir / "node_modules" / "playwriter" / "bin.js", installed_ec)) {
-        std::map<std::string, std::int64_t> refresh_wall;
-        if (auto error = copy_playwriter_patches(root, dir)) return error;
-        if (auto error = playwriter_step("launcher reset", {"git", "-C", dir.string(), "checkout", "--quiet", "--", "bin/playwriter-project"}, dir, 120000, refresh_wall)) return error;
-        if (auto error = apply_launcher_diffs(root, dir, refresh_wall)) return error;
-        const std::vector<std::string> still = playwriter_missing_hooks(dir);
-        if (!still.empty()) return "the launcher in " + dir.string() + " still lacks " + still.front() + " after the patches were applied again";
-        std::cout << "playwriter " << kPlaywriterPin << " launcher patches refreshed in " << dir.string() << ", node_modules untouched\n";
-        return std::nullopt;
+    if (entries.empty()) return std::nullopt;
+    if (const long pid = playwriter_user(pwdir)) {
+        return std::string(kPlaywriterBusy) + "the playwriter in " + pwdir.string() + " is in use by process " + std::to_string(pid) +
+               " (a gate or server started from its old layout); it moves into versions/ when no process runs from it";
     }
-    if (present && stale.empty()) {
-        std::error_code linked;
-        if (fs::exists(dir / "node_modules" / "playwriter" / "bin.js", linked)) {
-            if (auto error = link_playwriter_command(dir)) return error;
-        }
-        std::cout << "playwriter " << kPlaywriterPin << " is already in " << dir.string() << " with its hooks\n";
-        return std::nullopt;
+    std::string name = pinned_of(pwdir);
+    if (name.empty()) name = "legacy";
+    const fs::path target = pwdir / "versions" / name;
+    fs::create_directories(target, ec);
+    for (const std::string& entry : entries) {
+        fs::rename(pwdir / entry, target / entry, ec);
+        if (ec) return "cannot move " + (pwdir / entry).string() + " into " + target.string() + ": " + ec.message();
     }
+    return std::nullopt;
+}
+
+void link_playwriter_compat(const fs::path& pwdir) {
+    std::error_code ec;
+    for (const char* name : {"bin", "node_modules", "gm-pin"}) {
+        const fs::path link = pwdir / name;
+        const fs::path target = fs::path("current") / name;
+        if (fs::is_symlink(link, ec) && fs::read_symlink(link, ec) == target) continue;
+        if (fs::is_directory(link, ec) && !fs::is_symlink(link, ec)) continue;
+        const fs::path next = pwdir / (std::string(name) + ".next");
+        fs::remove(next, ec);
+        fs::create_symlink(target, next, ec);
+        if (!ec) fs::rename(next, link, ec);
+    }
+}
+
+std::optional<std::string> switch_playwriter_current(const fs::path& pwdir, const std::string& name) {
+    std::error_code ec;
+    const fs::path next = pwdir / "current.next";
+    fs::remove(next, ec);
+    fs::create_directory_symlink(fs::path("versions") / name, next, ec);
+    if (ec) return "cannot link " + next.string() + ": " + ec.message();
+    fs::rename(next, pwdir / "current", ec);
+    if (ec) return "cannot switch " + (pwdir / "current").string() + ": " + ec.message();
+    return std::nullopt;
+}
+
+void prune_playwriter_versions(const fs::path& pwdir, const std::string& keep) {
+    std::error_code ec;
+    if (playwriter_user(pwdir) != 0) return;
+    std::vector<std::string> names;
+    for (const fs::directory_entry& entry : fs::directory_iterator(pwdir / "versions", ec)) names.push_back(entry.path().filename().string());
+    for (const std::string& name : names) {
+        if (name == keep) continue;
+        fs::remove_all(pwdir / "versions" / name, ec);
+    }
+}
+
+std::optional<std::string> build_playwriter_version(const fs::path& root, const fs::path& pwdir, const std::optional<fs::path>& copy_from) {
+    const fs::path work = pwdir / "versions" / (std::string(kPlaywriterPin) + ".building");
     std::error_code ec;
     std::map<std::string, std::int64_t> wall;
     const std::int64_t began = wall_ms();
+    fs::remove_all(work, ec);
     const std::string local = local_playwriter_source();
-    const fs::path work = present ? dir : root / kPlaywriterStaging;
-    if (!present) {
-        fs::remove_all(work, ec);
-        if (!local.empty()) {
-            if (auto error = playwriter_step("clone", {"git", "clone", "--quiet", local, work.string()}, root, 180000, wall)) return error;
-        } else {
-            constexpr int kCloneAttempts = 2;
-            for (int attempt = 1;; ++attempt) {
-                fs::remove_all(work, ec);
-                const auto cloned = playwriter_step("clone", {"git", "clone", "--quiet", kPlaywriterRepo, work.string()}, root, 180000, wall);
-                if (!cloned) break;
-                if (attempt == kCloneAttempts) return cloned;
-            }
+    if (copy_from) {
+        if (auto error = playwriter_step("copy version", {"cp", "-a", copy_from->string(), work.string()}, root, 900000, wall)) return error;
+        if (auto error = playwriter_step("fetch", {"git", "-C", work.string(), "fetch", "--quiet", "origin"}, root, 300000, wall)) return error;
+    } else if (!local.empty()) {
+        if (auto error = playwriter_step("clone", {"git", "clone", "--quiet", local, work.string()}, root, 180000, wall)) return error;
+    } else {
+        constexpr int kCloneAttempts = 2;
+        for (int attempt = 1;; ++attempt) {
+            fs::remove_all(work, ec);
+            const auto cloned = playwriter_step("clone", {"git", "clone", "--quiet", kPlaywriterRepo, work.string()}, root, 180000, wall);
+            if (!cloned) break;
+            if (attempt == kCloneAttempts) return cloned;
         }
-        if (auto error = playwriter_step("checkout", {"git", "-C", work.string(), "checkout", "--quiet", "--detach", kPlaywriterPin}, root, 120000, wall)) return error;
-        if (!local.empty() && fs::is_directory(fs::path(local) / "node_modules", ec)) {
-            if (auto error = playwriter_step("copy node_modules", {"cp", "-a", (fs::path(local) / "node_modules").string(), work.string() + "/"}, root, 900000, wall)) return error;
-        }
+    }
+    if (auto error = playwriter_step("checkout", {"git", "-C", work.string(), "checkout", "--quiet", "--detach", kPlaywriterPin}, root, 120000, wall)) return error;
+    if (!copy_from && !local.empty() && fs::is_directory(fs::path(local) / "node_modules", ec) && !fs::exists(work / "node_modules", ec)) {
+        if (auto error = playwriter_step("copy node_modules", {"cp", "-a", (fs::path(local) / "node_modules").string(), work.string() + "/"}, root, 900000, wall)) return error;
     }
     if (auto error = copy_playwriter_patches(root, work)) return error;
     if (auto error = playwriter_step("launcher reset", {"git", "-C", work.string(), "checkout", "--quiet", "--", "bin/playwriter-project"}, work, 120000, wall)) return error;
@@ -341,7 +395,7 @@ std::optional<std::string> install_playwriter_files(const fs::path& root) {
     if (!missing.empty()) {
         std::string names;
         for (const std::string& hook : missing) names += (names.empty() ? "" : "; ") + hook;
-        return "playwriter " + std::string(kPlaywriterPin) + " installed, but these hooks are missing in " + work.string() + " after patch-package: " + names;
+        return "playwriter " + std::string(kPlaywriterPin) + " built, but these hooks are missing in " + work.string() + " after patch-package: " + names;
     }
     if (!playwriter_head_is_pin(work)) {
         std::ifstream seen(work / ".git" / "HEAD");
@@ -349,28 +403,48 @@ std::optional<std::string> install_playwriter_files(const fs::path& root) {
         std::getline(seen, text);
         return "playwriter in " + work.string() + " is not at the pin " + std::string(kPlaywriterPin) + " (HEAD file: " + text + ")";
     }
+    if (auto error = link_playwriter_command(work)) return error;
     std::ofstream(work / "gm-pin") << kPlaywriterPin << "\n";
-    if (!present) {
-        const fs::path old = root / kPlaywriterRetired;
-        fs::remove_all(old, ec);
-        if (fs::exists(dir, ec)) {
-            fs::rename(dir, old, ec);
-            if (ec) return "cannot move the playwriter aside to " + old.string() + ": " + ec.message();
-        }
-        fs::rename(work, dir, ec);
-        if (ec) {
-            std::error_code restore;
-            if (fs::exists(old, restore)) fs::rename(old, dir, restore);
-            return "cannot put the playwriter in " + dir.string() + ": " + ec.message();
-        }
-        if (!playwriter_user(dir)) fs::remove_all(old, ec);
-    }
-    if (auto error = link_playwriter_command(dir)) return error;
+    const fs::path final_dir = pwdir / "versions" / kPlaywriterPin;
+    if (fs::exists(final_dir, ec)) fs::rename(final_dir, pwdir / "versions" / (std::string(kPlaywriterPin) + ".retired-" + std::to_string(wall_ms())), ec);
+    fs::rename(work, final_dir, ec);
+    if (ec) return "cannot place the playwriter build in " + final_dir.string() + ": " + ec.message();
     std::string longest;
-    for (const auto& [name, ms] : wall) {
-        if (longest.empty() || ms > wall[longest]) longest = name;
+    for (const auto& [step, ms] : wall) {
+        if (longest.empty() || ms > wall[longest]) longest = step;
     }
-    std::cout << "installed playwriter " << kPlaywriterPin << " at " << dir.string() << " in " << (wall_ms() - began) << " ms; longest step: " << longest << " (" << wall[longest] << " ms)\n";
+    std::cout << "built playwriter " << kPlaywriterPin << " at " << final_dir.string() << " in " << (wall_ms() - began) << " ms; longest step: " << longest << " (" << wall[longest] << " ms)\n";
+    return std::nullopt;
+}
+
+std::optional<std::string> install_playwriter_files(const fs::path& root) {
+    const fs::path pwdir = root / "pw";
+    std::error_code ec;
+    if (auto error = migrate_playwriter_layout(pwdir)) return error;
+    fs::create_directories(pwdir / "versions", ec);
+    if (ec) return "cannot create " + (pwdir / "versions").string() + ": " + ec.message();
+    const fs::path current = pwdir / "current";
+    if (fs::exists(current, ec) && playwriter_valid(current)) {
+        link_playwriter_compat(pwdir);
+        if (fs::exists(current / "node_modules" / "playwriter" / "bin.js", ec)) {
+            if (auto error = link_playwriter_command(current)) return error;
+        }
+        prune_playwriter_versions(pwdir, current_name(pwdir));
+        std::cout << "playwriter " << kPlaywriterPin << " is already in " << pwdir.string() << " with its hooks\n";
+        return std::nullopt;
+    }
+    if (fs::is_directory(pwdir / "versions" / kPlaywriterPin, ec) && playwriter_valid(pwdir / "versions" / kPlaywriterPin)) {
+        if (auto error = switch_playwriter_current(pwdir, kPlaywriterPin)) return error;
+    } else {
+        std::optional<fs::path> copy_from;
+        if (fs::exists(current, ec)) copy_from = fs::canonical(current, ec);
+        if (ec) copy_from.reset();
+        if (auto error = build_playwriter_version(root, pwdir, copy_from)) return error;
+        if (auto error = switch_playwriter_current(pwdir, kPlaywriterPin)) return error;
+    }
+    link_playwriter_compat(pwdir);
+    prune_playwriter_versions(pwdir, kPlaywriterPin);
+    std::cout << "playwriter " << kPlaywriterPin << " is current in " << pwdir.string() << "\n";
     return std::nullopt;
 }
 
@@ -635,12 +709,9 @@ int run_install_command(const HostArgs& args) {
 }
 
 
-PlaywriterFollow follow_playwriter(const fs::path& root) {
-    if (!fs::is_directory(root / "pw")) return {};
-    const std::optional<std::string> error = install_playwriter(root);
-    if (!error) return {};
-    if (error->rfind(std::string(kPlaywriterBusy), 0) == 0) return PlaywriterFollow{true, std::nullopt};
-    return PlaywriterFollow{false, error};
+std::optional<std::string> follow_playwriter(const fs::path& root) {
+    if (!fs::is_directory(root / "pw")) return std::nullopt;
+    return install_playwriter(root);
 }
 
 }

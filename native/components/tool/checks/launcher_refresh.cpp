@@ -63,7 +63,7 @@ CheckResult check_launcher_refresh(const std::string& binary) {
 
     const auto second = install();
     expect(second.started && second.exit_code == 0, "the install over an older launcher failed: " + support::failure_text(second));
-    expect(contains(second.out, "launcher patches refreshed"), "the install over an older launcher did not report a launcher refresh: " + second.out.substr(0, 300));
+    expect(contains(second.out, "built playwriter"), "the install over an older launcher did not rebuild the playwriter from its installed copy: " + second.out.substr(0, 300));
     expect(!contains(second.out, "installed playwriter"), "an older launcher caused a full playwriter reinstall, with npm ci replacing node_modules");
     expect(fs::exists(pw / "node_modules" / "keep" / "sentinel", ec), "node_modules was replaced while only the launcher was older");
     expect(contains(slurp(launcher), "SCAN_TIME_PATTERN") && contains(slurp(launcher), "WAIT_HINT_MS"), "the launcher still lacks the listing and fixed-wait hooks after the install");

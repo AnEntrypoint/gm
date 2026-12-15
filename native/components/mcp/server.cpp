@@ -2246,19 +2246,6 @@ struct Server::State {
         }
     }
 
-    Value remaining_now() {
-        Value open = array();
-        for (const Row& row : open_rows()) open.push(row.id);
-        Value parked = array();
-        for (const ParkedRow& row : parked_rows()) parked.push(row.id);
-        Value jobs = array();
-        const Value active = active_jobs();
-        for (const Value& job : active.as_array()) {
-            if (const Value* name = job.find("job")) jobs.push(*name);
-        }
-        return object().set("open", std::move(open)).set("parked", std::move(parked)).set("jobs", std::move(jobs));
-    }
-
     void attach_job_output(Value& record) {
         if (string_of(record, "kind") != "job" || record.find("body") != nullptr) return;
         const std::string state = string_of(record, "state");
@@ -2309,16 +2296,9 @@ struct Server::State {
         } else {
             reply.set("rules", rules).set("task", task_value());
             if (s().task_inherited) reply.set("taskFrom", s().task_from);
-            if (s().task.empty()) {
-                reply.set("taskNotice", "No task yet. The gm skill prompt, with its task argument, gives the task of this run.");
-            }
             if (s().task.size() > kTaskPage) {
-                const std::string head = task_head();
                 reply.set("taskChars", number_of(gm::utf16_length(s().task)))
-                    .set("taskTruncated", true)
-                    .set("taskNotice", "[gm: the task is " + std::to_string(gm::utf16_length(s().task)) + " characters; the first " + std::to_string(gm::utf16_length(head)) +
-                                           " are shown. Read the rest with gm.query_log({ kind: 'task', last: 1 }) for the task event's seq, then gm.query_log({ seq, field: 'text', offset: " +
-                                           std::to_string(gm::utf16_length(head)) + ", limit: 20000 }) and read on from next until next is null.]");
+                    .set("taskTruncated", true);
             }
         }
         reply.set("witness", kDefaultWitness)
@@ -2345,10 +2325,6 @@ struct Server::State {
             reply.set("rulesPending", text);
         }
         reply = merge(std::move(reply), notices);
-        Value remaining = remaining_now();
-        reply.set("remainingOpen", *remaining.find("open"));
-        reply.set("remainingParked", *remaining.find("parked"));
-        reply.set("remainingJobs", *remaining.find("jobs"));
         PendingTake taken = take_pending(s().run_dir);
         if (!taken.records.empty()) {
             std::set<std::string> ended_shown;
