@@ -66,6 +66,10 @@
     {
       "file": "0012-quickjs-napi-keeps-a-closed-handle-scope-until-its-parent-closes.patch",
       "sha256": "39760dbc46619802b871a17b4570b63e5f39c2d101ddd47081263eb7aa97587b"
+    },
+    {
+      "file": "0014-icu-embedded-data-via-incbin.patch",
+      "sha256": "6d8cbd1ba0a7f80fcf5ef42fe48e6e567e006bc696d33f1f707e167eff435afc"
     }
   ]
 }
