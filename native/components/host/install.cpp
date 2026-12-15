@@ -564,7 +564,7 @@ std::optional<std::string> install_playwriter_files(const fs::path& root, bool a
 
 std::optional<std::string> install_playwriter(const fs::path& root, bool allow_npm) {
     if (auto error = install_playwriter_files(root, allow_npm)) return error;
-    return check_playwriter_launch(root / "pw");
+    return check_playwriter_launch(playwriter_current_dir(root / "pw"));
 }
 
 std::map<std::string, std::string> tree_marks(const fs::path& root) {
