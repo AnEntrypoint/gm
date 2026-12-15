@@ -46,6 +46,7 @@ constexpr std::uint64_t kManifestTimeoutMs = 90000;
 constexpr std::uint64_t kArchiveTimeoutMs = 900000;
 constexpr std::uint64_t kVerifyTimeoutMs = 30000;
 constexpr std::string_view kStagingName = ".gmnew-staging";
+constexpr std::string_view kDownloadsName = ".gmnew-downloads";
 constexpr std::string_view kPreviousName = ".gmnew-previous";
 constexpr std::string_view kCurrentName = "current";
 constexpr std::string_view kStateName = ".gmnew-update.json";
@@ -150,6 +151,8 @@ std::shared_ptr<proc::Child> active_download;
 struct Transfer {
     std::shared_ptr<proc::Child> child;
     fs::path out;
+    std::uint64_t base;
+    fs::path part;
 };
 
 std::string megabytes(std::uint64_t bytes) {
@@ -188,7 +191,7 @@ std::optional<std::string> run_transfers(std::vector<Transfer>& transfers, std::
         for (const Transfer& transfer : transfers) {
             std::error_code ec;
             const auto size = fs::file_size(transfer.out, ec);
-            if (!ec) sum += static_cast<std::uint64_t>(size);
+            if (!ec) sum += static_cast<std::uint64_t>(size) + transfer.base;
         }
         return sum;
     };
@@ -230,52 +233,83 @@ std::optional<std::string> run_transfers(std::vector<Transfer>& transfers, std::
     return std::nullopt;
 }
 
-std::optional<std::string> download(const std::string& url, const fs::path& destination, const UpdateLog& log) {
+std::optional<std::string> download(const std::string& url, const fs::path& destination, const UpdateLog& log, const fs::path& parts_dir) {
     const std::string name = destination.filename().string();
     std::error_code ec;
     fs::remove(destination, ec);
-    const fs::path scratch = destination.parent_path();
-    const auto total = probe_size(url, scratch);
+    const auto total = probe_size(url, destination.parent_path());
     constexpr std::uint64_t kParallelMin = 8u << 20;
     constexpr std::uint64_t kStreams = 8;
     if (total && *total >= kParallelMin) {
+        fs::create_directories(parts_dir, ec);
         const std::uint64_t chunk = (*total + kStreams - 1) / kStreams;
         std::vector<Transfer> transfers;
+        std::vector<fs::path> parts;
+        std::vector<Transfer> resumed;
         for (std::uint64_t i = 0; i < kStreams; ++i) {
             const std::uint64_t first = i * chunk;
             if (first >= *total) break;
             const std::uint64_t last = std::min(*total, first + chunk) - 1;
-            const fs::path part = fs::path(destination.string() + ".part" + std::to_string(i));
-            fs::remove(part, ec);
-            auto spawned = proc::Child::spawn({"curl", "-fsSL", "--max-time", "900", "-r", std::to_string(first) + "-" + std::to_string(last), "-o", part.string(), url});
+            const std::uint64_t expected = last - first + 1;
+            const fs::path part = parts_dir / (name + ".part" + std::to_string(i));
+            parts.push_back(part);
+            const fs::path leftover = parts_dir / (name + ".part" + std::to_string(i) + ".tail");
+            if (fs::exists(leftover, ec)) {
+                std::ofstream grow(part, std::ios::binary | std::ios::app);
+                std::ifstream tail(leftover, std::ios::binary);
+                grow << tail.rdbuf();
+                grow.close();
+                tail.close();
+                fs::remove(leftover, ec);
+            }
+            std::uint64_t have = fs::exists(part, ec) ? static_cast<std::uint64_t>(fs::file_size(part, ec)) : 0;
+            if (have > expected) {
+                fs::remove(part, ec);
+                have = 0;
+            }
+            if (have == expected) continue;
+            const fs::path tail = parts_dir / (name + ".part" + std::to_string(i) + ".tail");
+            fs::remove(tail, ec);
+            auto spawned = proc::Child::spawn({"curl", "-fsSL", "--max-time", "900", "-r", std::to_string(first + have) + "-" + std::to_string(last), "-o", tail.string(), url});
             if (!spawned) {
                 for (Transfer& transfer : transfers) transfer.child->kill();
                 return "download " + url + ": " + spawned.error();
             }
-            transfers.push_back(Transfer{*spawned, part});
+            transfers.push_back(Transfer{*spawned, tail, have, part});
         }
-        if (log) log("update: downloading " + name + " (" + megabytes(*total) + " in " + std::to_string(transfers.size()) + " ranges)");
-        const auto error = run_transfers(transfers, *total, name, log);
-        if (error) {
-            for (const Transfer& transfer : transfers) fs::remove(transfer.out, ec);
-            return "download " + url + ": " + *error;
+        if (log) {
+            std::uint64_t already = 0;
+            for (const fs::path& part : parts) already += fs::exists(part, ec) ? static_cast<std::uint64_t>(fs::file_size(part, ec)) : 0;
+            log("update: downloading " + name + " (" + megabytes(*total) + " in " + std::to_string(parts.size()) + " ranges; " + megabytes(already) + " already held)");
+        }
+        if (!transfers.empty()) {
+            const auto error = run_transfers(transfers, *total, name, log);
+            for (const Transfer& transfer : transfers) {
+                std::ofstream grow(transfer.part, std::ios::binary | std::ios::app);
+                std::ifstream tail(transfer.out, std::ios::binary);
+                grow << tail.rdbuf();
+                grow.close();
+                tail.close();
+                fs::remove(transfer.out, ec);
+            }
+            if (error) return "download " + url + ": " + *error;
         }
         {
             std::ofstream joined(destination, std::ios::binary | std::ios::trunc);
-            for (const Transfer& transfer : transfers) {
-                std::ifstream part(transfer.out, std::ios::binary);
-                joined << part.rdbuf();
+            for (const fs::path& part : parts) {
+                std::ifstream in(part, std::ios::binary);
+                joined << in.rdbuf();
             }
             if (!joined) return "download " + url + ": cannot write " + destination.string();
         }
-        for (const Transfer& transfer : transfers) fs::remove(transfer.out, ec);
         std::error_code size_ec;
         if (fs::file_size(destination, size_ec) != *total || size_ec) return "download " + url + ": the joined archive is not " + std::to_string(*total) + " bytes";
+        for (const fs::path& part : parts) fs::remove(part, ec);
         return std::nullopt;
     }
     auto spawned = proc::Child::spawn({"curl", "-fsSL", "--max-time", "900", "-o", destination.string(), url});
     if (!spawned) return "download " + url + ": " + spawned.error();
-    std::vector<Transfer> single{Transfer{*spawned, destination}};
+    std::vector<Transfer> single{Transfer{*spawned, destination, 0, destination}};
     if (log) log("update: downloading " + name + (total ? " (" + megabytes(*total) + ", one stream)" : std::string(" (size unknown, one stream)")));
     const auto error = run_transfers(single, total.value_or(0), name, log);
     if (error) return "download " + url + ": " + *error;
@@ -744,7 +778,8 @@ UpdateResult update_once(const UpdatePolicy& policy, UpdateResult result) {
 
     fs::create_directories(staging);
     const fs::path archive = staging / asset->second.file;
-    if (auto error = download(url_base(policy.url) + "/" + asset->second.file, archive, policy.log)) return failed(std::move(result), *error);
+    const fs::path downloads = policy.install_dir / kDownloadsName;
+    if (auto error = download(url_base(policy.url) + "/" + asset->second.file, archive, policy.log, downloads)) return failed(std::move(result), *error);
     if (auto error = verify_archive(archive, asset->second)) return failed(std::move(result), *error);
     const fs::path unpacked = staging / "unpacked";
     if (auto error = unpack(archive, unpacked)) return failed(std::move(result), *error);
