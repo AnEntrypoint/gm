@@ -50,6 +50,8 @@ using ManifestFetcher = std::function<deoxidene::Result<ManifestReply, std::stri
 deoxidene::Result<ManifestReply, std::string> fetch_manifest_over_http(const std::string& url, const std::string& etag,
                                                                        const std::filesystem::path& scratch);
 
+using UpdateLog = std::function<void(std::string_view)>;
+
 struct UpdatePolicy {
     std::string url = std::string(kDefaultUpdateUrl);
     std::filesystem::path install_dir;
@@ -60,6 +62,7 @@ struct UpdatePolicy {
     std::string disabled_reason;
     bool force = false;
     ManifestFetcher fetch = fetch_manifest_over_http;
+    UpdateLog log;
 };
 
 struct UpdateState {
