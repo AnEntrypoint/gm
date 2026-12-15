@@ -81,12 +81,20 @@ CheckResult check_dead_symbols(const std::string& binary) {
     }
     std::vector<std::string> unlinked;
     std::size_t objects = 0;
-    std::error_code ec;
-    for (const auto& entry : fs::recursive_directory_iterator(components, ec)) {
-        const std::string path = entry.path().string();
-        if (entry.path().extension() != ".o" || path.find("third_party") != std::string::npos || path.find("libuv") != std::string::npos) continue;
+    std::vector<fs::path> object_files;
+    for (int attempt = 0; attempt < 5 && object_files.empty(); ++attempt) {
+        try {
+            for (const auto& entry : fs::recursive_directory_iterator(components)) {
+                const std::string path = entry.path().string();
+                if (entry.path().extension() == ".o" && path.find("third_party") == std::string::npos && path.find("libuv") == std::string::npos) object_files.push_back(entry.path());
+            }
+        } catch (const fs::filesystem_error&) {
+            object_files.clear();
+        }
+    }
+    for (const fs::path& object : object_files) {
         ++objects;
-        for (const std::string& name : defined_functions(entry.path())) {
+        for (const std::string& name : defined_functions(object)) {
             if (!linked.contains(name)) unlinked.push_back(name);
         }
     }
