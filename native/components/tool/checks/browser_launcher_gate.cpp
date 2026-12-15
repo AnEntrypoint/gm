@@ -158,13 +158,14 @@ fs::path launcher_variant(const Context& context, const std::string& name, const
     const fs::path dir = context.sandbox / ("pw-" + name);
     std::error_code ec;
     fs::create_directories(dir / "bin", ec);
-    for (const auto& entry : fs::directory_iterator(context.installed_pw, ec)) {
+    const fs::path version = fs::exists(context.installed_pw / "current") ? fs::canonical(context.installed_pw / "current", ec) : context.installed_pw;
+    for (const auto& entry : fs::directory_iterator(version, ec)) {
         const std::string leaf = entry.path().filename().string();
         if (leaf == "bin") continue;
         if (entry.is_directory(ec)) fs::create_directory_symlink(entry.path(), dir / leaf, ec);
         else fs::create_symlink(entry.path(), dir / leaf, ec);
     }
-    for (const auto& entry : fs::directory_iterator(context.installed_pw / "bin", ec)) {
+    for (const auto& entry : fs::directory_iterator(version / "bin", ec)) {
         if (entry.path().filename() != "playwriter-project") fs::create_symlink(entry.path(), dir / "bin" / entry.path().filename(), ec);
     }
     const fs::path launcher = dir / "bin" / "playwriter-project";
@@ -178,7 +179,8 @@ std::string old_launcher_source(const Context& context, const fs::path& checkout
     std::error_code ec;
     fs::create_directories(scratch / "bin", ec);
     constexpr const char* kBase = "bbcc988";
-    const auto base = proc::run({"git", "-C", context.installed_pw.string(), "show", std::string(kBase) + ":bin/playwriter-project"}, scratch, {}, 30000);
+    const fs::path pw_repo = fs::exists(context.installed_pw / "current") ? context.installed_pw / "current" : context.installed_pw;
+    const auto base = proc::run({"git", "-C", pw_repo.string(), "show", std::string(kBase) + ":bin/playwriter-project"}, scratch, {}, 30000);
     if (!base.started || base.exit_code != 0) return {};
     std::ofstream(scratch / "bin" / "playwriter-project", std::ios::binary) << base.out;
     for (const char* name : {"launcher-feedback.diff", "launcher-wait-hint.diff"}) {
