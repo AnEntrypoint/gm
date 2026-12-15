@@ -111,9 +111,22 @@ std::string busy_scan_view(const fs::path& pwdir, long runner_pid) {
     }
     return out.str();
 #else
-    (void)pwdir;
-    (void)runner_pid;
-    return "busy scan view: no libproc on this platform";
+    std::ostringstream out;
+    out << "proc view for " << pwdir.string() << "; runner pid " << runner_pid << "\n";
+    std::error_code ec;
+    for (const fs::directory_entry& entry : fs::directory_iterator("/proc", ec)) {
+        const std::string name = entry.path().filename().string();
+        if (name.empty() || !std::all_of(name.begin(), name.end(), [](unsigned char c) { return std::isdigit(c) != 0; })) continue;
+        std::error_code cwd_ec;
+        const std::string cwd = fs::read_symlink(entry.path() / "cwd", cwd_ec).string();
+        std::ifstream cmdline(entry.path() / "cmdline", std::ios::binary);
+        const std::string text((std::istreambuf_iterator<char>(cmdline)), std::istreambuf_iterator<char>());
+        std::string args;
+        for (char c : text) args += (c == '\0') ? std::string(" ") : std::string(1, c);
+        if (cwd.find("pw") == std::string::npos && args.find("pw") == std::string::npos && args.find("node") == std::string::npos) continue;
+        out << "pid " << name << " cwd=" << cwd << " args=" << args.substr(0, 300) << "\n";
+    }
+    return out.str();
 #endif
 }
 
@@ -190,7 +203,11 @@ CheckResult check_playwriter_platform(const std::string& binary) {
     std::ofstream(old_version / "bin" / "playwriter-project") << "setTimeout(() => {}, 300000);\n";
     std::error_code link_ec;
     fs::remove(pw / "current", link_ec);
+#if defined(_WIN32)
+    std::ofstream(pw / "current") << kOldPin << "\n";
+#else
     fs::create_directory_symlink(fs::path("versions") / kOldPin, pw / "current", link_ec);
+#endif
     if (link_ec) result.failures.push_back("could not point current at the old version: " + link_ec.message());
 
     const auto spawned = proc::Child::spawn({"node", (old_version / "bin" / "playwriter-project").string()}, proc::SpawnOptions(old_version));

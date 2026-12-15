@@ -242,6 +242,8 @@ std::optional<std::string> check_playwriter_launch(const fs::path& dir) {
 constexpr std::string_view kPlaywriterBusy = "playwriter busy: ";
 constexpr std::string_view kPlaywriterDeferred = "deferred: ";
 
+#include <functional>
+
 #if defined(__APPLE__)
 std::vector<std::string> apple_process_args(long pid) {
     int mib[3] = {CTL_KERN, KERN_PROCARGS2, static_cast<int>(pid)};
@@ -278,29 +280,20 @@ std::vector<long> apple_pids() {
 }
 #endif
 
-long playwriter_user(const fs::path& pwdir) {
+// Calls visit(pid, text) for each process's working directory and each of its arguments; stops when visit returns true.
+void for_each_process_string(const std::function<bool(long, const std::string&)>& visit) {
 #if defined(_WIN32)
-    (void)pwdir;
-    return 0;
-#else
-    std::error_code ec;
-    const std::string base = fs::weakly_canonical(pwdir, ec).string() + "/";
-    const std::string raw = pwdir.string() + "/";
-    const auto under = [&](const std::string& path) {
-        if (path.empty()) return false;
-        std::error_code path_ec;
-        return path.rfind(raw, 0) == 0 || path.rfind(base, 0) == 0 || fs::weakly_canonical(path, path_ec).string().rfind(base, 0) == 0;
-    };
-#if defined(__APPLE__)
+    (void)visit;
+#elif defined(__APPLE__)
     for (const long pid : apple_pids()) {
         if (pid == static_cast<long>(::getpid())) continue;
-        if (under(apple_cwd(pid))) return pid;
+        if (const std::string cwd = apple_cwd(pid); !cwd.empty() && visit(pid, cwd)) return;
         for (const std::string& arg : apple_process_args(pid)) {
-            if (under(arg)) return pid;
+            if (visit(pid, arg)) return;
         }
     }
-    return 0;
 #else
+    std::error_code ec;
     for (const fs::directory_entry& entry : fs::directory_iterator("/proc", ec)) {
         const std::string name = entry.path().filename().string();
         if (name.empty() || !std::all_of(name.begin(), name.end(), [](unsigned char c) { return std::isdigit(c) != 0; })) continue;
@@ -308,21 +301,69 @@ long playwriter_user(const fs::path& pwdir) {
         if (pid == static_cast<long>(::getpid())) continue;
         std::error_code cwd_ec;
         const fs::path cwd = fs::read_symlink(entry.path() / "cwd", cwd_ec);
-        if (!cwd_ec && !cwd.empty() && under(cwd.string())) return pid;
+        if (!cwd_ec && !cwd.empty() && visit(pid, cwd.string())) return;
         std::ifstream cmdline(entry.path() / "cmdline", std::ios::binary);
         const std::string text((std::istreambuf_iterator<char>(cmdline)), std::istreambuf_iterator<char>());
         std::size_t begin = 0;
         while (begin < text.size()) {
             const std::size_t end = text.find('\0', begin);
             const std::string arg = text.substr(begin, end == std::string::npos ? std::string::npos : end - begin);
-            if (under(arg)) return pid;
+            if (visit(pid, arg)) return;
             if (end == std::string::npos) break;
             begin = end + 1;
         }
     }
-    return 0;
 #endif
-#endif
+}
+
+struct PlaywriterRefs {
+    long pid = 0;
+    std::set<std::string> versions;
+    bool other = false;
+};
+
+// A reference written under the playwriter directory is classified by its raw path: versions/<name> is per version,
+// anything else (the directory itself, a bin or node_modules link, a current path) is "other" and blocks pruning, since
+// such a link resolves to whatever version is current when the scan runs. A process's real working directory is already
+// resolved, so it is classified by its resolved path.
+PlaywriterRefs playwriter_refs(const fs::path& pwdir) {
+    PlaywriterRefs refs;
+    std::error_code ec;
+    const std::string root = fs::weakly_canonical(pwdir, ec).string();
+    const std::string base = root + "/";
+    const std::string raw = pwdir.string() + "/";
+    for_each_process_string([&](long pid, const std::string& text) {
+        if (text.empty()) return false;
+        std::error_code canon_ec;
+        const std::string canon = fs::weakly_canonical(text, canon_ec).string();
+        const bool raw_under = text.rfind(raw, 0) == 0 || text == pwdir.string();
+        const bool canon_under = canon == root || canon.rfind(base, 0) == 0;
+        if (!raw_under && !canon_under) return false;
+        if (refs.pid == 0) refs.pid = pid;
+        std::string rest;
+        if (raw_under) {
+            const std::string under_raw = text == pwdir.string() ? std::string() : text.substr(raw.size());
+            if (under_raw.rfind("versions/", 0) != 0) {
+                refs.other = true;
+                return false;
+            }
+            rest = under_raw.substr(std::string("versions/").size());
+        } else {
+            if (canon.rfind(base + "versions/", 0) != 0) {
+                refs.other = true;
+                return false;
+            }
+            rest = canon.substr((base + "versions/").size());
+        }
+        const std::size_t slash = rest.find('/');
+        refs.versions.insert(slash == std::string::npos ? rest : rest.substr(0, slash));
+        return false;
+    });
+    return refs;
+}
+
+long playwriter_user(const fs::path& pwdir) {
+    return playwriter_refs(pwdir).pid;
 }
 
 bool playwriter_head_is_pin(const fs::path& dir) {
@@ -438,6 +479,8 @@ std::optional<std::string> switch_playwriter_current(const fs::path& pwdir, cons
     if (ec) return "cannot link " + next.string() + ": " + ec.message();
 #endif
 #if defined(_WIN32)
+    if (fs::is_symlink(pwdir / "current", ec) || fs::is_directory(pwdir / "current", ec)) fs::remove(pwdir / "current", ec);
+    ec.clear();
     for (int attempt = 0; attempt < 100; ++attempt) {
         fs::rename(next, pwdir / "current", ec);
         if (!ec) break;
@@ -452,11 +495,12 @@ std::optional<std::string> switch_playwriter_current(const fs::path& pwdir, cons
 
 void prune_playwriter_versions(const fs::path& pwdir, const std::string& keep) {
     std::error_code ec;
-    if (playwriter_user(pwdir) != 0) return;
+    const PlaywriterRefs refs = playwriter_refs(pwdir);
+    if (refs.other) return;
     std::vector<std::string> names;
     for (const fs::directory_entry& entry : fs::directory_iterator(pwdir / "versions", ec)) names.push_back(entry.path().filename().string());
     for (const std::string& name : names) {
-        if (name == keep) continue;
+        if (name == keep || refs.versions.count(name) != 0) continue;
         fs::remove_all(pwdir / "versions" / name, ec);
     }
 }
