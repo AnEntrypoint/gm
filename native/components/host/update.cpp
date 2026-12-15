@@ -11,7 +11,11 @@
 #include <cstdlib>
 #include <exception>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
+#include <sstream>
+#include <string>
+#include <thread>
 #include <iterator>
 #include <memory>
 #include <mutex>
@@ -143,26 +147,138 @@ std::mutex download_mutex;
 std::condition_variable download_finished;
 std::shared_ptr<proc::Child> active_download;
 
-std::optional<std::string> download(const std::string& url, const fs::path& destination) {
+struct Transfer {
+    std::shared_ptr<proc::Child> child;
+    fs::path out;
+};
+
+std::string megabytes(std::uint64_t bytes) {
+    std::ostringstream text;
+    text << std::fixed << std::setprecision(1) << static_cast<double>(bytes) / 1048576.0 << " MB";
+    return text.str();
+}
+
+std::optional<std::uint64_t> probe_size(const std::string& url, const fs::path& scratch) {
+    const fs::path probe = scratch / "size.probe";
+    const auto outcome = proc::run({"curl", "-fsSL", "--max-time", "60", "-r", "0-0", "-o", probe.string(), "-D", "-", url}, {}, {}, 90000);
+    std::error_code ec;
+    fs::remove(probe, ec);
+    if (!outcome.started || outcome.exit_code != 0) return std::nullopt;
+    std::optional<std::uint64_t> total;
+    std::istringstream lines(outcome.out);
+    for (std::string line; std::getline(lines, line);) {
+        if (lower(line).rfind("content-range:", 0) != 0) continue;
+        const std::size_t slash = line.rfind('/');
+        if (slash == std::string::npos) continue;
+        const std::string digits(trimmed(line.substr(slash + 1)));
+        std::uint64_t value = 0;
+        const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), value);
+        if (error == std::errc() && end == digits.data() + digits.size()) total = value;
+    }
+    return total;
+}
+
+std::optional<std::string> run_transfers(std::vector<Transfer>& transfers, std::uint64_t total, const std::string& label, const UpdateLog& log) {
+    const auto began = std::chrono::steady_clock::now();
+    const auto deadline = began + std::chrono::milliseconds(kArchiveTimeoutMs);
+    auto reported = began;
+    std::vector<std::optional<int>> exited(transfers.size());
+    const auto bytes_so_far = [&] {
+        std::uint64_t sum = 0;
+        for (const Transfer& transfer : transfers) {
+            std::error_code ec;
+            const auto size = fs::file_size(transfer.out, ec);
+            if (!ec) sum += static_cast<std::uint64_t>(size);
+        }
+        return sum;
+    };
+    const auto stop_all = [&] {
+        for (Transfer& transfer : transfers) transfer.child->kill();
+    };
+    for (;;) {
+        bool all_done = true;
+        for (std::size_t i = 0; i < transfers.size(); ++i) {
+            if (exited[i]) continue;
+            exited[i] = transfers[i].child->wait_for(std::chrono::milliseconds(0));
+            if (!exited[i]) {
+                all_done = false;
+            } else if (*exited[i] != 0) {
+                stop_all();
+                return label + " failed: a transfer exited with " + std::to_string(*exited[i]);
+            }
+        }
+        if (all_done) break;
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= deadline) {
+            stop_all();
+            return label + " timed out";
+        }
+        if (log && now - reported >= std::chrono::seconds(10)) {
+            reported = now;
+            const std::uint64_t done = bytes_so_far();
+            const double seconds = std::chrono::duration<double>(now - began).count();
+            log("update: " + label + " " + std::to_string(done * 100 / std::max<std::uint64_t>(total, 1)) + "% (" + megabytes(done) + " of " + megabytes(total) +
+                ", " + std::to_string(static_cast<int>(static_cast<double>(done) / 1048576.0 / std::max(seconds, 0.001))) + " MB/s)");
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    }
+    if (log) {
+        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
+        log("update: " + label + " finished: " + megabytes(total) + " in " + std::to_string(static_cast<int>(seconds + 0.5)) + " s (" +
+            std::to_string(static_cast<int>(static_cast<double>(total) / 1048576.0 / std::max(seconds, 0.001))) + " MB/s)");
+    }
+    return std::nullopt;
+}
+
+std::optional<std::string> download(const std::string& url, const fs::path& destination, const UpdateLog& log) {
+    const std::string name = destination.filename().string();
+    std::error_code ec;
+    fs::remove(destination, ec);
+    const fs::path scratch = destination.parent_path();
+    const auto total = probe_size(url, scratch);
+    constexpr std::uint64_t kParallelMin = 8u << 20;
+    constexpr std::uint64_t kStreams = 8;
+    if (total && *total >= kParallelMin) {
+        const std::uint64_t chunk = (*total + kStreams - 1) / kStreams;
+        std::vector<Transfer> transfers;
+        for (std::uint64_t i = 0; i < kStreams; ++i) {
+            const std::uint64_t first = i * chunk;
+            if (first >= *total) break;
+            const std::uint64_t last = std::min(*total, first + chunk) - 1;
+            const fs::path part = fs::path(destination.string() + ".part" + std::to_string(i));
+            fs::remove(part, ec);
+            auto spawned = proc::Child::spawn({"curl", "-fsSL", "--max-time", "900", "-r", std::to_string(first) + "-" + std::to_string(last), "-o", part.string(), url});
+            if (!spawned) {
+                for (Transfer& transfer : transfers) transfer.child->kill();
+                return "download " + url + ": " + spawned.error();
+            }
+            transfers.push_back(Transfer{*spawned, part});
+        }
+        if (log) log("update: downloading " + name + " (" + megabytes(*total) + " in " + std::to_string(transfers.size()) + " ranges)");
+        const auto error = run_transfers(transfers, *total, name, log);
+        if (error) {
+            for (const Transfer& transfer : transfers) fs::remove(transfer.out, ec);
+            return "download " + url + ": " + *error;
+        }
+        {
+            std::ofstream joined(destination, std::ios::binary | std::ios::trunc);
+            for (const Transfer& transfer : transfers) {
+                std::ifstream part(transfer.out, std::ios::binary);
+                joined << part.rdbuf();
+            }
+            if (!joined) return "download " + url + ": cannot write " + destination.string();
+        }
+        for (const Transfer& transfer : transfers) fs::remove(transfer.out, ec);
+        std::error_code size_ec;
+        if (fs::file_size(destination, size_ec) != *total || size_ec) return "download " + url + ": the joined archive is not " + std::to_string(*total) + " bytes";
+        return std::nullopt;
+    }
     auto spawned = proc::Child::spawn({"curl", "-fsSL", "--max-time", "900", "-o", destination.string(), url});
     if (!spawned) return "download " + url + ": " + spawned.error();
-    const std::shared_ptr<proc::Child> child = *spawned;
-    {
-        std::lock_guard lock(download_mutex);
-        active_download = child;
-    }
-    const std::optional<int> exit_code = child->wait_for(std::chrono::milliseconds(kArchiveTimeoutMs));
-    {
-        std::lock_guard lock(download_mutex);
-        active_download.reset();
-    }
-    download_finished.notify_all();
-    if (!exit_code) {
-        child->kill();
-        child->wait_for(std::chrono::seconds(10));
-        return "download " + url + ": timed out";
-    }
-    if (*exit_code != 0) return "download " + url + ": curl exited with " + std::to_string(*exit_code);
+    std::vector<Transfer> single{Transfer{*spawned, destination}};
+    if (log) log("update: downloading " + name + (total ? " (" + megabytes(*total) + ", one stream)" : std::string(" (size unknown, one stream)")));
+    const auto error = run_transfers(single, total.value_or(0), name, log);
+    if (error) return "download " + url + ": " + *error;
     return std::nullopt;
 }
 
@@ -628,7 +744,7 @@ UpdateResult update_once(const UpdatePolicy& policy, UpdateResult result) {
 
     fs::create_directories(staging);
     const fs::path archive = staging / asset->second.file;
-    if (auto error = download(url_base(policy.url) + "/" + asset->second.file, archive)) return failed(std::move(result), *error);
+    if (auto error = download(url_base(policy.url) + "/" + asset->second.file, archive, policy.log)) return failed(std::move(result), *error);
     if (auto error = verify_archive(archive, asset->second)) return failed(std::move(result), *error);
     const fs::path unpacked = staging / "unpacked";
     if (auto error = unpack(archive, unpacked)) return failed(std::move(result), *error);
@@ -693,6 +809,7 @@ UpdateResult update_now(const UpdatePolicy& policy) {
 int run_update_command(bool automatic) {
     UpdatePolicy policy = policy_from_environment(current_executable().parent_path());
     policy.force = !automatic;
+    policy.log = [](std::string_view message) { std::cerr << message << '\n'; };
     UpdateResult result;
     if (automatic && !policy.enabled) {
         result.ok = true;

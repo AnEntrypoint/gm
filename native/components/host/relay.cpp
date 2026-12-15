@@ -636,6 +636,7 @@ bool installed_elsewhere(const UpdatePolicy& policy) {
 
 void Relay::update_loop() {
     UpdatePolicy policy = *options_.update;
+    policy.log = [this](std::string_view message) { say(message); };
     Lock lock(mutex_);
     if (!policy.enabled) say("auto update off: " + policy.disabled_reason);
     while (!host_gone_) {
