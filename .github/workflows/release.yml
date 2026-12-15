@@ -39,11 +39,6 @@ jobs:
             ccache: false
             extra: -DCMAKE_OSX_ARCHITECTURES=x86_64
             minutes: 75
-          - os: macos-15
-            preset: arm64-macos-release
-            target: arm64-macos
-            ccache: false
-            minutes: 60
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ matrix.minutes || 60 }}
     steps:
@@ -89,6 +84,18 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
+
+  arm64-macos-15:
+    uses: ./.github/workflows/build-arm64-macos.yml
+    with:
+      os: macos-15
+
+  arm64-macos-14:
+    needs: arm64-macos-15
+    if: ${{ always() && needs.arm64-macos-15.result == 'cancelled' }}
+    uses: ./.github/workflows/build-arm64-macos.yml
+    with:
+      os: macos-14
 
   build-windows:
     strategy:
@@ -140,8 +147,8 @@ jobs:
           retention-days: 1
 
   publish:
-    needs: [build, build-windows]
-    if: ${{ needs.build.result == 'success' && needs.build-windows.result == 'success' && github.repository == 'AnEntrypoint/gm' && (github.event_name != 'workflow_dispatch' || inputs.publish) }}
+    needs: [build, build-windows, arm64-macos-15, arm64-macos-14]
+    if: ${{ always() && needs.build.result == 'success' && needs.build-windows.result == 'success' && (needs.arm64-macos-15.result == 'success' || needs.arm64-macos-14.result == 'success') && github.repository == 'AnEntrypoint/gm' && (github.event_name != 'workflow_dispatch' || inputs.publish) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
