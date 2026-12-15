@@ -56,6 +56,7 @@ std::optional<std::string> flag_error_for(const gm::host::HostArgs& args) {
     if (args.mode == "query") return flag_error(args.rest, {"run", "workspace", "dir", "js"}, {"read-clear"});
     if (args.mode == "stop-run") return flag_error(args.rest, {"dir", "idle-ms"}, {});
     if (args.mode == "update") return flag_error(args.rest, {}, {"auto"});
+    if (args.mode == "playwriter-cache") return flag_error(args.rest, {"root"}, {});
     if (args.mode == "--version") return flag_error(args.rest, {}, {});
     return std::nullopt;
 }
@@ -77,6 +78,7 @@ int main(int argc, char** argv) {
     if (args.mode == "stop-run") return gm::host::run_stop(args);
     if (args.mode == "update") return gm::host::run_update_command(std::find(args.rest.begin(), args.rest.end(), std::string("--auto")) != args.rest.end());
     if (args.mode == "install") return gm::host::run_install_command(args);
+    if (args.mode == "playwriter-cache") return gm::host::run_playwriter_cache(args);
     if (args.mode == "uninstall") return gm::host::run_uninstall_command(args);
     if (args.mode == "--version") {
         std::cout << gm::host::kBuildVersion << " (" << gm::host::kBuildCommit << ") " << gm::host::kBuildCommitTime << "\n";

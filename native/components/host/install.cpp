@@ -731,11 +731,105 @@ int run_install_command(const HostArgs& args) {
 }
 
 
+struct PlaywriterCacheLock {
+    fs::path dir;
+    ~PlaywriterCacheLock() {
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+    }
+};
+
+std::string shell_quote(const std::string& text) {
+    std::string quoted = "'";
+    for (const char c : text) {
+        if (c == '\'') quoted += "'\\''";
+        else quoted += c;
+    }
+    return quoted + "'";
+}
+
+int run_playwriter_cache(const HostArgs& args) {
+    const auto flagged = args.flag("--root");
+    if (!flagged) {
+        std::cerr << "gm: playwriter-cache: --root is required\n";
+        return 1;
+    }
+    const fs::path root = fs::absolute(*flagged);
+    const fs::path modules = root / "pw" / "modules";
+    const fs::path tmp = modules / "cache.tmp";
+    std::error_code ec;
+    fs::create_directories(modules, ec);
+    const PlaywriterCacheLock lock{modules / "cache.building"};
+    fs::remove_all(tmp, ec);
+    std::map<std::string, std::int64_t> wall;
+    const std::string local = local_playwriter_source();
+    const auto cloned = local.empty() ? playwriter_step("clone", {"git", "clone", "--quiet", kPlaywriterRepo, tmp.string()}, root, 180000, wall)
+                                      : playwriter_step("clone", {"git", "clone", "--quiet", local, tmp.string()}, root, 180000, wall);
+    if (cloned) {
+        std::cerr << "gm: playwriter-cache: " << *cloned << "\n";
+        return 1;
+    }
+    if (auto error = playwriter_step("checkout", {"git", "-C", tmp.string(), "checkout", "--quiet", "--detach", kPlaywriterPin}, root, 120000, wall)) {
+        std::cerr << "gm: playwriter-cache: " << *error << "\n";
+        return 1;
+    }
+    const std::string key = playwriter_lock_key(tmp);
+    const fs::path target = modules / key;
+    if (!fs::is_directory(target / "node_modules", ec)) {
+        if (auto error = playwriter_step("npm ci", {"npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"}, tmp, 1200000, wall)) {
+            std::cerr << "gm: playwriter-cache: " << *error << "\n";
+            return 1;
+        }
+        if (auto error = playwriter_step("patch-package", {"node", (tmp / "node_modules" / "patch-package" / "index.js").string(), "--error-on-fail"}, tmp, 300000, wall)) {
+            std::cerr << "gm: playwriter-cache: " << *error << "\n";
+            return 1;
+        }
+        fs::create_directories(target, ec);
+        fs::rename(tmp / "node_modules", target / "node_modules", ec);
+        if (ec) {
+            std::cerr << "gm: playwriter-cache: cannot place node_modules in " << target.string() << ": " << ec.message() << "\n";
+            return 1;
+        }
+    }
+    fs::remove_all(tmp, ec);
+    std::vector<std::string> stale;
+    for (const fs::directory_entry& entry : fs::directory_iterator(modules, ec)) {
+        const std::string name = entry.path().filename().string();
+        if (name != key && name != "cache.building" && name != "cache.tmp" && name != "cache.log") stale.push_back(name);
+    }
+    for (const std::string& name : stale) fs::remove_all(modules / name, ec);
+    std::cout << "playwriter node_modules cached for lockfile " << key << " at " << (target / "node_modules").string() << "\n";
+    return 0;
+}
+
+void start_playwriter_cache(const fs::path& root) {
+#if defined(_WIN32)
+    (void)root;
+#else
+    std::error_code ec;
+    const fs::path modules = root / "pw" / "modules";
+    const fs::path lock = modules / "cache.building";
+    fs::create_directories(modules, ec);
+    if (fs::exists(lock, ec)) {
+        const auto age = fs::file_time_type::clock::now() - fs::last_write_time(lock, ec);
+        if (!ec && age < std::chrono::hours(6)) return;
+        fs::remove_all(lock, ec);
+    }
+    if (!fs::create_directory(lock, ec) || ec) return;
+    const std::string exe = current_executable().string();
+    const std::string command = shell_quote(exe) + " playwriter-cache --root " + shell_quote(root.string()) + " </dev/null >>" + shell_quote((modules / "cache.log").string()) + " 2>&1";
+    proc::run({"sh", "-c", "if command -v setsid >/dev/null 2>&1; then setsid -f " + command + "; else (" + command + ") & fi"}, {}, {}, 20000);
+#endif
+}
+
 PlaywriterFollow follow_playwriter(const fs::path& root) {
     if (!fs::is_directory(root / "pw")) return {};
     const auto error = install_playwriter(root, false);
     if (!error) return {};
-    if (error->rfind(std::string(kPlaywriterDeferred), 0) == 0) return PlaywriterFollow{true, std::nullopt};
+    if (error->rfind(std::string(kPlaywriterDeferred), 0) == 0) {
+        start_playwriter_cache(root);
+        return PlaywriterFollow{true, std::nullopt};
+    }
     return PlaywriterFollow{false, error};
 }
 
