@@ -22,6 +22,12 @@
 #include <unistd.h>
 #endif
 
+#if defined(__APPLE__)
+#include <libproc.h>
+#include <sys/proc_info.h>
+#include <sys/sysctl.h>
+#endif
+
 #include "gm/host/child.hpp"
 #include "gm/mcp.hpp"
 #include "gm/host/update.hpp"
@@ -129,6 +135,16 @@ std::optional<std::string> playwriter_step(const std::string& what, const std::v
 }
 
 
+std::vector<std::string> npm_argv(const std::vector<std::string>& args) {
+#if defined(_WIN32)
+    std::vector<std::string> argv{"cmd.exe", "/c", "npm"};
+#else
+    std::vector<std::string> argv{"npm"};
+#endif
+    argv.insert(argv.end(), args.begin(), args.end());
+    return argv;
+}
+
 std::vector<std::string> playwriter_missing_hooks(const fs::path& dir) {
     std::map<std::string, std::string> sources;
     std::vector<std::string> missing;
@@ -225,6 +241,42 @@ std::optional<std::string> check_playwriter_launch(const fs::path& dir) {
 constexpr std::string_view kPlaywriterBusy = "playwriter busy: ";
 constexpr std::string_view kPlaywriterDeferred = "deferred: ";
 
+#if defined(__APPLE__)
+std::vector<std::string> apple_process_args(long pid) {
+    int mib[3] = {CTL_KERN, KERN_PROCARGS2, static_cast<int>(pid)};
+    std::size_t size = 0;
+    if (sysctl(mib, 3, nullptr, &size, nullptr, 0) != 0 || size <= sizeof(int)) return {};
+    std::vector<char> buffer(size);
+    if (sysctl(mib, 3, buffer.data(), &size, nullptr, 0) != 0) return {};
+    int argc = 0;
+    std::memcpy(&argc, buffer.data(), sizeof argc);
+    std::size_t at = sizeof argc;
+    while (at < size && buffer[at] != '\0') ++at;
+    while (at < size && buffer[at] == '\0') ++at;
+    std::vector<std::string> args;
+    for (int i = 0; i < argc && at < size; ++i) {
+        const std::string arg(buffer.data() + at);
+        args.push_back(arg);
+        at += arg.size() + 1;
+    }
+    return args;
+}
+
+std::string apple_cwd(long pid) {
+    proc_vnodepathinfo info{};
+    if (proc_pidinfo(static_cast<int>(pid), PROC_PIDVNODEPATHINFO, 0, &info, sizeof info) != static_cast<int>(sizeof info)) return {};
+    return info.pvi_cdir.vip_path;
+}
+
+std::vector<long> apple_pids() {
+    std::vector<pid_t> pids(static_cast<std::size_t>(proc_listallpids(nullptr, 0)) + 256);
+    const int count = proc_listallpids(pids.data(), static_cast<int>(pids.size() * sizeof(pid_t)));
+    std::vector<long> found;
+    for (int i = 0; i < count; ++i) found.push_back(pids[static_cast<std::size_t>(i)]);
+    return found;
+}
+#endif
+
 long playwriter_user(const fs::path& pwdir) {
 #if defined(_WIN32)
     (void)pwdir;
@@ -233,6 +285,21 @@ long playwriter_user(const fs::path& pwdir) {
     std::error_code ec;
     const std::string base = fs::weakly_canonical(pwdir, ec).string() + "/";
     const std::string raw = pwdir.string() + "/";
+    const auto under = [&](const std::string& path) {
+        if (path.empty()) return false;
+        std::error_code path_ec;
+        return path.rfind(raw, 0) == 0 || path.rfind(base, 0) == 0 || fs::weakly_canonical(path, path_ec).string().rfind(base, 0) == 0;
+    };
+#if defined(__APPLE__)
+    for (const long pid : apple_pids()) {
+        if (pid == static_cast<long>(::getpid())) continue;
+        if (under(apple_cwd(pid))) return pid;
+        for (const std::string& arg : apple_process_args(pid)) {
+            if (under(arg)) return pid;
+        }
+    }
+    return 0;
+#else
     for (const fs::directory_entry& entry : fs::directory_iterator("/proc", ec)) {
         const std::string name = entry.path().filename().string();
         if (name.empty() || !std::all_of(name.begin(), name.end(), [](unsigned char c) { return std::isdigit(c) != 0; })) continue;
@@ -240,9 +307,6 @@ long playwriter_user(const fs::path& pwdir) {
         if (pid == static_cast<long>(::getpid())) continue;
         std::error_code cwd_ec;
         const fs::path cwd = fs::read_symlink(entry.path() / "cwd", cwd_ec);
-        const auto under = [&](const std::string& path) {
-            return path.rfind(raw, 0) == 0 || path.rfind(base, 0) == 0 || fs::weakly_canonical(path, cwd_ec).string().rfind(base, 0) == 0;
-        };
         if (!cwd_ec && !cwd.empty() && under(cwd.string())) return pid;
         std::ifstream cmdline(entry.path() / "cmdline", std::ios::binary);
         const std::string text((std::istreambuf_iterator<char>(cmdline)), std::istreambuf_iterator<char>());
@@ -256,6 +320,7 @@ long playwriter_user(const fs::path& pwdir) {
         }
     }
     return 0;
+#endif
 #endif
 }
 
@@ -403,7 +468,7 @@ std::optional<std::string> build_playwriter_version(const fs::path& root, const 
                 fs::remove_all(work, ec);
                 return std::string(kPlaywriterDeferred) + "no cached node_modules for the playwriter lockfile " + key + "; gm install builds it";
             }
-            if (auto error = playwriter_step("npm ci", {"npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"}, work, 1200000, wall)) return error;
+            if (auto error = playwriter_step("npm ci", npm_argv({"ci", "--ignore-scripts", "--no-audit", "--no-fund"}), work, 1200000, wall)) return error;
             if (auto error = playwriter_step("patch-package", {"node", (work / "node_modules" / "patch-package" / "index.js").string(), "--error-on-fail"}, work, 300000, wall))
                 return error;
             fs::create_directories(pwdir / "modules" / key, ec);
@@ -776,7 +841,7 @@ int run_playwriter_cache(const HostArgs& args) {
     const std::string key = playwriter_lock_key(tmp);
     const fs::path target = modules / key;
     if (!fs::is_directory(target / "node_modules", ec)) {
-        if (auto error = playwriter_step("npm ci", {"npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"}, tmp, 1200000, wall)) {
+        if (auto error = playwriter_step("npm ci", npm_argv({"ci", "--ignore-scripts", "--no-audit", "--no-fund"}), tmp, 1200000, wall)) {
             std::cerr << "gm: playwriter-cache: " << *error << "\n";
             return 1;
         }
