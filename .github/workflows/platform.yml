@@ -2,6 +2,8 @@ name: platform
 
 on:
   workflow_dispatch:
+  push:
+    branches: ["ci-platform-*"]
 
 permissions:
   contents: read
