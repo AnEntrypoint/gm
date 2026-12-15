@@ -531,6 +531,10 @@ std::optional<std::string> build_playwriter_version(const fs::path& root, const 
             if (attempt == kCloneAttempts) return cloned;
         }
     }
+    const auto has_pin = proc::run({"git", "-C", work.string(), "cat-file", "-e", std::string(kPlaywriterPin) + "^{commit}"}, work, {}, 20000);
+    if (!has_pin.started || has_pin.exit_code != 0) {
+        if (auto error = playwriter_step("fetch pin", {"git", "-C", work.string(), "fetch", "--quiet", kPlaywriterRepo, kPlaywriterPin}, root, 300000, wall)) return error;
+    }
     if (auto error = playwriter_step("checkout", {"git", "-C", work.string(), "checkout", "--quiet", "--detach", kPlaywriterPin}, root, 120000, wall)) return error;
     if (!copy_from && !local.empty() && fs::is_directory(fs::path(local) / "node_modules", ec) && !fs::exists(work / "node_modules", ec)) {
         if (auto error = playwriter_step("copy node_modules", {"cp", "-a", (fs::path(local) / "node_modules").string(), work.string() + "/"}, root, 900000, wall)) return error;
