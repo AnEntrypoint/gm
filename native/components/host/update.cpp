@@ -676,9 +676,12 @@ UpdateResult update_now(const UpdatePolicy& policy) {
     try {
         UpdateResult done = update_once(policy, result);
         if (const auto root = install_root_of(policy.install_dir)) {
-            if (auto error = follow_playwriter(*root)) {
+            const PlaywriterFollow follow = follow_playwriter(*root);
+            if (follow.error) {
                 done.ok = false;
-                done.error = "playwriter did not follow the pin: " + *error;
+                done.error = "playwriter did not follow the pin: " + *follow.error;
+            } else if (follow.deferred) {
+                done.status += done.status.empty() ? "playwriter follow deferred: no cached node_modules for its lockfile; gm install builds it" : "; playwriter follow deferred: no cached node_modules for its lockfile; gm install builds it";
             }
         }
         return done;

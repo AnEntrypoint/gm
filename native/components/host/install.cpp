@@ -23,6 +23,7 @@
 #endif
 
 #include "gm/host/child.hpp"
+#include "gm/mcp.hpp"
 #include "gm/host/update.hpp"
 #include "gm/json.hpp"
 #include "gm/proc.hpp"
@@ -222,6 +223,7 @@ std::optional<std::string> check_playwriter_launch(const fs::path& dir) {
 }
 
 constexpr std::string_view kPlaywriterBusy = "playwriter busy: ";
+constexpr std::string_view kPlaywriterDeferred = "deferred: ";
 
 long playwriter_user(const fs::path& pwdir) {
 #if defined(_WIN32)
@@ -358,7 +360,12 @@ void prune_playwriter_versions(const fs::path& pwdir, const std::string& keep) {
     }
 }
 
-std::optional<std::string> build_playwriter_version(const fs::path& root, const fs::path& pwdir, const std::optional<fs::path>& copy_from) {
+std::string playwriter_lock_key(const fs::path& dir) {
+    const std::string bytes = gm::read_binary(dir / "package-lock.json");
+    return mcp::sha256_hex(bytes).substr(0, 16);
+}
+
+std::optional<std::string> build_playwriter_version(const fs::path& root, const fs::path& pwdir, const std::optional<fs::path>& copy_from, bool allow_npm) {
     const fs::path work = pwdir / "versions" / (std::string(kPlaywriterPin) + ".building");
     std::error_code ec;
     std::map<std::string, std::int64_t> wall;
@@ -387,9 +394,24 @@ std::optional<std::string> build_playwriter_version(const fs::path& root, const 
     if (auto error = playwriter_step("launcher reset", {"git", "-C", work.string(), "checkout", "--quiet", "--", "bin/playwriter-project"}, work, 120000, wall)) return error;
     if (auto error = apply_launcher_diffs(root, work, wall)) return error;
     if (!fs::exists(work / "node_modules", ec)) {
-        if (auto error = playwriter_step("npm ci", {"npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"}, work, 1200000, wall)) return error;
-        if (auto error = playwriter_step("patch-package", {"node", (work / "node_modules" / "patch-package" / "index.js").string(), "--error-on-fail"}, work, 300000, wall))
-            return error;
+        const std::string key = playwriter_lock_key(work);
+        const fs::path cached = pwdir / "modules" / key / "node_modules";
+        if (fs::is_directory(cached, ec)) {
+            if (auto error = playwriter_step("reuse node_modules", {"cp", "-a", cached.string(), (work / "node_modules").string()}, root, 900000, wall)) return error;
+        } else {
+            if (!allow_npm) {
+                fs::remove_all(work, ec);
+                return std::string(kPlaywriterDeferred) + "no cached node_modules for the playwriter lockfile " + key + "; gm install builds it";
+            }
+            if (auto error = playwriter_step("npm ci", {"npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"}, work, 1200000, wall)) return error;
+            if (auto error = playwriter_step("patch-package", {"node", (work / "node_modules" / "patch-package" / "index.js").string(), "--error-on-fail"}, work, 300000, wall))
+                return error;
+            fs::create_directories(pwdir / "modules" / key, ec);
+            if (auto error = playwriter_step("cache node_modules", {"cp", "-a", (work / "node_modules").string(), cached.string()}, root, 900000, wall)) return error;
+            for (const fs::directory_entry& entry : fs::directory_iterator(pwdir / "modules", ec)) {
+                if (entry.path().filename().string() != key) fs::remove_all(entry.path(), ec);
+            }
+        }
     }
     const std::vector<std::string> missing = playwriter_missing_hooks(work);
     if (!missing.empty()) {
@@ -417,7 +439,7 @@ std::optional<std::string> build_playwriter_version(const fs::path& root, const 
     return std::nullopt;
 }
 
-std::optional<std::string> install_playwriter_files(const fs::path& root) {
+std::optional<std::string> install_playwriter_files(const fs::path& root, bool allow_npm) {
     const fs::path pwdir = root / "pw";
     std::error_code ec;
     if (auto error = migrate_playwriter_layout(pwdir)) return error;
@@ -439,7 +461,7 @@ std::optional<std::string> install_playwriter_files(const fs::path& root) {
         std::optional<fs::path> copy_from;
         if (fs::exists(current, ec)) copy_from = fs::canonical(current, ec);
         if (ec) copy_from.reset();
-        if (auto error = build_playwriter_version(root, pwdir, copy_from)) return error;
+        if (auto error = build_playwriter_version(root, pwdir, copy_from, allow_npm)) return error;
         if (auto error = switch_playwriter_current(pwdir, kPlaywriterPin)) return error;
     }
     link_playwriter_compat(pwdir);
@@ -448,8 +470,8 @@ std::optional<std::string> install_playwriter_files(const fs::path& root) {
     return std::nullopt;
 }
 
-std::optional<std::string> install_playwriter(const fs::path& root) {
-    if (auto error = install_playwriter_files(root)) return error;
+std::optional<std::string> install_playwriter(const fs::path& root, bool allow_npm) {
+    if (auto error = install_playwriter_files(root, allow_npm)) return error;
     return check_playwriter_launch(root / "pw");
 }
 
@@ -650,7 +672,7 @@ int install_local(const HostArgs& args, const fs::path& local) {
         std::cout << "installed local build " << version << " from " << local.string() << " at " << (current / exe_name("gm")).string() << "\n";
         if (const std::string text = describe_prune(pruned); !text.empty()) std::cout << text << "\n";
     }
-    if (auto error = install_playwriter(*root)) {
+    if (auto error = install_playwriter(*root, true)) {
         std::cerr << "gm: install: " << *error << "\n";
         return 1;
     }
@@ -709,9 +731,12 @@ int run_install_command(const HostArgs& args) {
 }
 
 
-std::optional<std::string> follow_playwriter(const fs::path& root) {
-    if (!fs::is_directory(root / "pw")) return std::nullopt;
-    return install_playwriter(root);
+PlaywriterFollow follow_playwriter(const fs::path& root) {
+    if (!fs::is_directory(root / "pw")) return {};
+    const auto error = install_playwriter(root, false);
+    if (!error) return {};
+    if (error->rfind(std::string(kPlaywriterDeferred), 0) == 0) return PlaywriterFollow{true, std::nullopt};
+    return PlaywriterFollow{false, error};
 }
 
 }
