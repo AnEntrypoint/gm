@@ -359,10 +359,25 @@ bool playwriter_valid(const fs::path& dir) {
            playwriter_head_is_pin(dir) && playwriter_missing_hooks(dir).empty();
 }
 
-std::string current_name(const fs::path& pwdir) {
+std::string playwriter_current_version(const fs::path& pwdir) {
     std::error_code ec;
-    if (!fs::is_symlink(pwdir / "current", ec)) return {};
-    return fs::read_symlink(pwdir / "current", ec).filename().string();
+    if (fs::is_symlink(pwdir / "current", ec)) return fs::read_symlink(pwdir / "current", ec).filename().string();
+    if (fs::is_regular_file(pwdir / "current", ec)) {
+        std::ifstream in(pwdir / "current");
+        std::string name;
+        std::getline(in, name);
+        return name;
+    }
+    return {};
+}
+
+fs::path playwriter_current_dir(const fs::path& pwdir) {
+    const std::string name = playwriter_current_version(pwdir);
+    return name.empty() ? pwdir / "current" : pwdir / "versions" / name;
+}
+
+std::string current_name(const fs::path& pwdir) {
+    return playwriter_current_version(pwdir);
 }
 
 std::optional<std::string> migrate_playwriter_layout(const fs::path& pwdir) {
@@ -390,6 +405,10 @@ std::optional<std::string> migrate_playwriter_layout(const fs::path& pwdir) {
 }
 
 void link_playwriter_compat(const fs::path& pwdir) {
+#if defined(_WIN32)
+    (void)pwdir;
+    return;
+#endif
     std::error_code ec;
     for (const char* name : {"bin", "node_modules", "gm-pin"}) {
         const fs::path link = pwdir / name;
@@ -407,8 +426,16 @@ std::optional<std::string> switch_playwriter_current(const fs::path& pwdir, cons
     std::error_code ec;
     const fs::path next = pwdir / "current.next";
     fs::remove(next, ec);
+#if defined(_WIN32)
+    {
+        std::ofstream out(next, std::ios::binary | std::ios::trunc);
+        out << name << "\n";
+        if (!out) return "cannot write " + next.string();
+    }
+#else
     fs::create_directory_symlink(fs::path("versions") / name, next, ec);
     if (ec) return "cannot link " + next.string() + ": " + ec.message();
+#endif
     fs::rename(next, pwdir / "current", ec);
     if (ec) return "cannot switch " + (pwdir / "current").string() + ": " + ec.message();
     return std::nullopt;
@@ -510,7 +537,7 @@ std::optional<std::string> install_playwriter_files(const fs::path& root, bool a
     if (auto error = migrate_playwriter_layout(pwdir)) return error;
     fs::create_directories(pwdir / "versions", ec);
     if (ec) return "cannot create " + (pwdir / "versions").string() + ": " + ec.message();
-    const fs::path current = pwdir / "current";
+    const fs::path current = playwriter_current_dir(pwdir);
     if (fs::exists(current, ec) && playwriter_valid(current)) {
         link_playwriter_compat(pwdir);
         if (fs::exists(current / "node_modules" / "playwriter" / "bin.js", ec)) {
