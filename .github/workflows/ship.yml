@@ -38,11 +38,13 @@ jobs:
           path: |
             ${{ env.BUILD }}/edgejs
             ${{ env.BUILD }}/native/components/edgejs/gm_edgejs_external-prefix
-          key: edgejs3-cold-${{ github.run_id }}
+          key: edgejs3-${{ hashFiles('tools/edgejs/**') }}
+          restore-keys: edgejs3-
       - uses: actions/cache@v4
         with:
           path: ~/.cache/ccache
-          key: ccache4-cold-${{ github.run_id }}
+          key: ccache2-release-${{ hashFiles('native/**', 'defaults/**', 'cmake/**', 'CMakeLists.txt', 'CMakePresets.json', 'tools/edgejs/**') }}
+          restore-keys: ccache2-release-
       - name: Configure and build
         shell: bash
         run: |
