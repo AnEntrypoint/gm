@@ -676,12 +676,9 @@ UpdateResult update_now(const UpdatePolicy& policy) {
     try {
         UpdateResult done = update_once(policy, result);
         if (const auto root = install_root_of(policy.install_dir)) {
-            const PlaywriterFollow follow = follow_playwriter(*root);
-            if (follow.error) {
+            if (auto error = follow_playwriter(*root)) {
                 done.ok = false;
-                done.error = "playwriter did not follow the pin: " + *follow.error;
-            } else if (follow.deferred) {
-                done.status += done.status.empty() ? "playwriter follow deferred: a process runs from the installed playwriter" : "; playwriter follow deferred: a process runs from the installed playwriter";
+                done.error = "playwriter did not follow the pin: " + *error;
             }
         }
         return done;
