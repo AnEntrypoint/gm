@@ -1,0 +1,31 @@
+name: release-retry
+
+on:
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  rerun-unstarted:
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-latest
+    steps:
+      - name: Rerun the failed jobs when a job never got a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          unstarted=$(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs" --paginate --jq '.jobs[] | select(.conclusion == "cancelled" and (.steps | length) == 0) | .name')
+          if [ -z "$unstarted" ]; then
+            echo "no job was cancelled before it started; nothing to rerun"
+            exit 0
+          fi
+          echo "rerunning jobs that never got a runner:"
+          echo "$unstarted"
+          gh run rerun "$RUN_ID" --failed
