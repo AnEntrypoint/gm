@@ -38,13 +38,11 @@ jobs:
           path: |
             ${{ env.BUILD }}/edgejs
             ${{ env.BUILD }}/native/components/edgejs/gm_edgejs_external-prefix
-          key: edgejs2-${{ hashFiles('tools/edgejs/**') }}
-          restore-keys: edgejs2-
+          key: edgejs3-cold-${{ github.run_id }}
       - uses: actions/cache@v4
         with:
           path: ~/.cache/ccache
-          key: ccache2-release-${{ hashFiles('native/**', 'defaults/**', 'cmake/**', 'CMakeLists.txt', 'CMakePresets.json', 'tools/edgejs/**') }}
-          restore-keys: ccache2-release-
+          key: ccache4-cold-${{ github.run_id }}
       - name: Configure and build
         shell: bash
         run: |
@@ -54,6 +52,14 @@ jobs:
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --build "$BUILD" -j "$(nproc)"
           ccache -s
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: edgejs-ninja-log
+          path: ${{ env.BUILD }}/edgejs/build/.ninja_log
+          if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         if: always()
         with:
