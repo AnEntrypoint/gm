@@ -108,7 +108,7 @@ Each project root has its own browser and profile. Each run has its own tab cont
 
 ## Child sessions
 
-Hand off a piece of work that can be done apart from this run. A separate session has its own run, and its witness comes from `node src/cli.mjs query --dir "<child workspace>/runs/<child run>" --js "..."`, read through gm.run_shell. A subagent on this connection calls `next_context({ child: true, run })` at the start of each step, does its file work through run_code, does not send finish, and passes no task. Children share the workspace, so do not branch or use worktrees. A child's model is set in the project's configuration and applied at launch, not chosen inside the conversation: a session relaunched or resumed takes its model from there, so the model does not reset to the default on a relaunch. Measured: a model set inside the conversation was lost on every relaunch. When they finish, run the check the task names once over the whole result.
+Hand off a piece of work that can be done apart from this run. A separate session has its own run, and its witness comes from `node src/cli.mjs query --dir "<child workspace>/runs/<child run>" --js "..."`, read through gm.run_shell. A subagent on this connection calls `next_context({ child: true, run })` at the start of each step, does its file work through run_code, does not send finish, and passes no task. Children share the workspace, so do not branch or use worktrees. A child's model is set in the project's configuration and applied at launch, not chosen inside the conversation, so a relaunch keeps it. When they finish, run the check the task names once over the whole result.
 
 ## Fan-out
 
