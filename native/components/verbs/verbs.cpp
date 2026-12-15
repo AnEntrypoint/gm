@@ -63,7 +63,7 @@ json::Value store_artifact(const std::string& text, const std::filesystem::path&
 json::Value cut_shell_output(json::Value reply, const std::string& text, const std::filesystem::path& run_dir) {
     if (utf16_length(text) <= output_page) return reply;
     const json::Value artifact = store_artifact(text, run_dir, "run_shell");
-    const std::string clean = redact_secrets(text);
+    const std::string clean = gm::marker::escape_content(redact_secrets(text));
     const std::string page = utf16_slice(clean, 0, output_page);
     const std::size_t total = utf16_length(clean);
     const std::size_t shown = utf16_length(page);
@@ -828,7 +828,7 @@ struct CoreVerbs::Impl {
             const std::string where = artifact.find("outputPath")->as_string();
             const std::size_t kept = condensed->output.size();
             const std::size_t omitted = condensed->original_chars > kept ? condensed->original_chars - kept : 0;
-            shown.set("output", gm::marker::cut_line(omitted, where) + "\n" + condensed->output);
+            shown.set("output", gm::marker::cut_line(omitted, where) + "\n" + gm::marker::escape_content(condensed->output));
             shown.set("compressed", true);
             shown.set("originalChars", json::Value(static_cast<double>(condensed->original_chars)));
             shown.set("keptChars", json::Value(static_cast<double>(condensed->output.size())));

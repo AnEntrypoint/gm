@@ -17,6 +17,21 @@ inline std::string cut_line(std::size_t omitted, const std::string& path) {
     return std::string(kCutMarker) + " omitted=" + std::to_string(omitted) + " outputPath=" + path + " full=true>>>";
 }
 
+inline std::string escape_content(std::string_view text) {
+    constexpr std::string_view kOpen = "<<<gm-";
+    std::string out;
+    out.reserve(text.size());
+    for (std::size_t at = 0; at < text.size();) {
+        if (text.compare(at, kOpen.size(), kOpen) == 0) {
+            out += "<<<gm\\-";
+            at += kOpen.size();
+        } else {
+            out += text[at++];
+        }
+    }
+    return out;
+}
+
 inline std::string pointer_line(std::uint64_t step) {
     return std::string(kPointerMarker) + " step=" + std::to_string(step) + " fresh=true>>>";
 }
