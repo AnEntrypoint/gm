@@ -27,10 +27,12 @@ jobs:
             preset: x64-linux-release
             target: x64-linux
             ccache: true
+            minutes: 45
           - os: ubuntu-24.04-arm
             preset: arm64-linux-release
             target: arm64-linux
             ccache: true
+            minutes: 45
           - os: macos-15-intel
             preset: x64-macos-release
             target: x64-macos
@@ -40,7 +42,8 @@ jobs:
           - os: macos-15
             preset: arm64-macos-release
             target: arm64-macos
-            ccache: true
+            ccache: false
+            minutes: 60
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ matrix.minutes || 60 }}
     steps:
@@ -95,11 +98,13 @@ jobs:
           - os: windows-latest
             preset: x64-windows-release
             target: x64-windows
+            minutes: 30
           - os: windows-11-arm
             preset: arm64-windows-release
             target: arm64-windows
+            minutes: 30
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: ${{ matrix.minutes }}
     steps:
       - uses: actions/checkout@v4
       - name: Version
