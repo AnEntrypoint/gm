@@ -146,7 +146,7 @@ Order order_against(const UpdatePolicy& policy, const ManifestAsset& asset) {
 
 std::mutex download_mutex;
 std::condition_variable download_finished;
-std::shared_ptr<proc::Child> active_download;
+std::vector<std::shared_ptr<proc::Child>> active_downloads;
 
 struct Transfer {
     std::shared_ptr<proc::Child> child;
@@ -181,7 +181,28 @@ std::optional<std::uint64_t> probe_size(const std::string& url, const fs::path& 
     return total;
 }
 
+struct TransferRegistration {
+    std::vector<std::shared_ptr<proc::Child>> children;
+
+    explicit TransferRegistration(const std::vector<Transfer>& transfers) {
+        std::lock_guard lock(download_mutex);
+        for (const Transfer& transfer : transfers) {
+            children.push_back(transfer.child);
+            active_downloads.push_back(transfer.child);
+        }
+    }
+
+    ~TransferRegistration() {
+        {
+            std::lock_guard lock(download_mutex);
+            for (const auto& child : children) std::erase(active_downloads, child);
+        }
+        download_finished.notify_all();
+    }
+};
+
 std::optional<std::string> run_transfers(std::vector<Transfer>& transfers, std::uint64_t total, const std::string& label, const UpdateLog& log) {
+    const TransferRegistration registration(transfers);
     const auto began = std::chrono::steady_clock::now();
     const auto deadline = began + std::chrono::milliseconds(kArchiveTimeoutMs);
     auto reported = began;
@@ -220,15 +241,15 @@ std::optional<std::string> run_transfers(std::vector<Transfer>& transfers, std::
             reported = now;
             const std::uint64_t done = bytes_so_far();
             const double seconds = std::chrono::duration<double>(now - began).count();
-            log("update: " + label + " " + std::to_string(done * 100 / std::max<std::uint64_t>(total, 1)) + "% (" + megabytes(done) + " of " + megabytes(total) +
-                ", " + std::to_string(static_cast<int>(static_cast<double>(done) / 1048576.0 / std::max(seconds, 0.001))) + " MB/s)");
+            log("update: " + label + " " + std::to_string(done * 100 / (std::max<std::uint64_t>)(total, 1)) + "% (" + megabytes(done) + " of " + megabytes(total) +
+                ", " + std::to_string(static_cast<int>(static_cast<double>(done) / 1048576.0 / (std::max)(seconds, 0.001))) + " MB/s)");
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
     }
     if (log) {
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
         log("update: " + label + " finished: " + megabytes(total) + " in " + std::to_string(static_cast<int>(seconds + 0.5)) + " s (" +
-            std::to_string(static_cast<int>(static_cast<double>(total) / 1048576.0 / std::max(seconds, 0.001))) + " MB/s)");
+            std::to_string(static_cast<int>(static_cast<double>(total) / 1048576.0 / (std::max)(seconds, 0.001))) + " MB/s)");
     }
     return std::nullopt;
 }
@@ -249,7 +270,7 @@ std::optional<std::string> download(const std::string& url, const fs::path& dest
         for (std::uint64_t i = 0; i < kStreams; ++i) {
             const std::uint64_t first = i * chunk;
             if (first >= *total) break;
-            const std::uint64_t last = std::min(*total, first + chunk) - 1;
+            const std::uint64_t last = (std::min)(*total, first + chunk) - 1;
             const std::uint64_t expected = last - first + 1;
             const fs::path part = parts_dir / (name + ".part" + std::to_string(i));
             parts.push_back(part);
@@ -808,9 +829,9 @@ UpdateResult update_once(const UpdatePolicy& policy, UpdateResult result) {
 
 void cancel_download() {
     std::unique_lock lock(download_mutex);
-    if (!active_download) return;
-    active_download->kill();
-    download_finished.wait_for(lock, std::chrono::seconds(5), [] { return !active_download; });
+    if (active_downloads.empty()) return;
+    for (const auto& child : active_downloads) child->kill();
+    download_finished.wait_for(lock, std::chrono::seconds(5), [] { return active_downloads.empty(); });
 }
 
 std::chrono::milliseconds next_check_delay(const UpdatePolicy& policy) {
