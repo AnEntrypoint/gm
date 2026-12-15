@@ -19,12 +19,16 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr long long kRunLimitMs = 600000;
-constexpr long long kStampLimitMs = 30000;
 constexpr const char* kOldPin = "d2dad90";
+constexpr long kStartEvery = 50;
 
 std::string read_file_text(const fs::path& file) {
     std::ifstream in(file, std::ios::binary);
     return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+bool contains(const std::string& text, const std::string& needle) {
+    return text.find(needle) != std::string::npos;
 }
 
 }
@@ -88,10 +92,19 @@ CheckResult check_playwriter_swap(const std::string& binary) {
     std::atomic<bool> watching{true};
     std::atomic<long> missing{0};
     std::atomic<long> polls{0};
+    std::atomic<long> starts{0};
+    std::atomic<long> failed_starts{0};
     std::thread watcher([&] {
+        long poll = 0;
         while (watching.load()) {
             std::error_code watch_ec;
             if (!fs::exists(pw / "bin" / "playwriter-project", watch_ec)) missing.fetch_add(1);
+            if (poll % kStartEvery == 0) {
+                starts.fetch_add(1);
+                const auto started = proc::run({"/bin/sh", "-c", "test -e \"$1\"", "sh", (pw / "bin" / "playwriter-project").string()}, {}, {}, 20000);
+                if (!started.started || started.exit_code != 0) failed_starts.fetch_add(1);
+            }
+            ++poll;
             polls.fetch_add(1);
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
@@ -102,6 +115,7 @@ CheckResult check_playwriter_swap(const std::string& binary) {
 
     if (!swapped.started || swapped.exit_code != 0) result.failures.push_back("the install during the swap failed: " + support::failure_text(swapped));
     if (missing.load() != 0) result.failures.push_back("the playwriter path was missing " + std::to_string(missing.load()) + " time(s) of " + std::to_string(polls.load()) + " polls during the swap");
+    if (failed_starts.load() != 0) result.failures.push_back("a process started inside the swap found no playwriter " + std::to_string(failed_starts.load()) + " time(s) of " + std::to_string(starts.load()) + " starts");
     const std::string now_pin = read_file_text(pw / "current" / "gm-pin");
     if (now_pin != pin) result.failures.push_back("current did not move to the pin " + pin + " (its gm-pin is " + now_pin + ")");
     if (gate->wait_for(std::chrono::milliseconds(0))) result.failures.push_back("the process running from the old version was stopped by the swap");
@@ -113,10 +127,39 @@ CheckResult check_playwriter_swap(const std::string& binary) {
     if (!again.started || again.exit_code != 0) result.failures.push_back("the install after the process exited failed: " + support::failure_text(again));
     if (fs::exists(old_version, ec)) result.failures.push_back("the old version is kept after its process exited");
 
+    const fs::path flat_source = fs::canonical(pw / "current", ec);
+    const fs::path flat = scratch / "flat-pw";
+    const auto copied = proc::run({"cp", "-a", flat_source.string(), flat.string()}, scratch, {}, 600000);
+    if (!copied.started || copied.exit_code != 0) {
+        result.failures.push_back("could not make the legacy layout: " + support::failure_text(copied));
+    } else {
+        fs::remove_all(pw, ec);
+        fs::rename(flat, pw, ec);
+        std::ofstream(pw / "bin" / "standin.sh") << "#!/bin/sh\nsleep 300\n";
+        support::make_executable(pw / "bin" / "standin.sh");
+        const auto standin = proc::Child::spawn({"/bin/sh", (pw / "bin" / "standin.sh").string()});
+        if (!standin) {
+            result.failures.push_back("could not start the process from the legacy layout: " + standin.error());
+        } else {
+            const std::shared_ptr<proc::Child> legacy_gate = *standin;
+            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            const auto blocked = proc::run(install, repo, {}, kRunLimitMs);
+            const std::string text = blocked.out + blocked.err;
+            if (blocked.exit_code == 0) result.failures.push_back("an install moved a legacy playwriter that a process runs from");
+            if (!contains(text, "busy")) result.failures.push_back("the legacy-layout refusal does not name the busy playwriter: " + support::failure_text(blocked));
+            if (fs::is_symlink(pw / "current", ec) || !fs::is_directory(pw / "bin", ec) || fs::is_symlink(pw / "bin", ec)) result.failures.push_back("the legacy playwriter was changed while busy");
+            legacy_gate->kill();
+            legacy_gate->wait_for(std::chrono::seconds(5));
+            const auto migrated = proc::run(install, repo, {}, kRunLimitMs);
+            if (!migrated.started || migrated.exit_code != 0) result.failures.push_back("the install after the legacy process exited failed: " + support::failure_text(migrated));
+            if (!fs::is_symlink(pw / "current", ec)) result.failures.push_back("the legacy playwriter was not migrated into the versioned layout once it was idle");
+        }
+    }
+
     fs::remove_all(scratch, ec);
     if (result.failures.empty()) {
-        result.summary = "a playwriter swap is atomic: during an install that moves current to the pin the playwriter path is present on all " + std::to_string(polls.load()) +
-                         " polls, a process running from the old version keeps running and its version stays, and once it exits the next install removes that version";
+        result.summary = "a playwriter swap is atomic: the playwriter path is present on all " + std::to_string(polls.load()) + " polls and " + std::to_string(starts.load()) +
+                         " process starts during an install that moves current to the pin, a process running from the old version keeps running and its version stays until it exits, and a legacy-layout playwriter in use is refused as busy and migrated once idle";
     }
     return result;
 #endif

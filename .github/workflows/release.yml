@@ -119,6 +119,15 @@ jobs:
         run: |
           cmake --preset ${{ matrix.preset }} --fresh -DGMNEW_VERSION=$GMNEW_VERSION && cmake --build build/${{ matrix.preset }} || { echo "build leg failed; retrying once with a fresh configure"; cmake --preset ${{ matrix.preset }} --fresh -DGMNEW_VERSION=$GMNEW_VERSION && cmake --build build/${{ matrix.preset }}; }
           cmake --build build/${{ matrix.preset }} --target gm-core
+      - name: Keep the ninja log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ninja-${{ matrix.target }}
+          path: build/${{ matrix.preset }}/.ninja_log
+          if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 7
       - name: Package
         shell: bash
         run: build/${{ matrix.preset }}/native/components/tool/gm-tool.exe package --target ${{ matrix.target }} --build-dir build/${{ matrix.preset }} --out dist

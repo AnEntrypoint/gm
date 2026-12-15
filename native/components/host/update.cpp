@@ -681,7 +681,7 @@ UpdateResult update_now(const UpdatePolicy& policy) {
                 done.ok = false;
                 done.error = "playwriter did not follow the pin: " + *follow.error;
             } else if (follow.deferred) {
-                done.status += done.status.empty() ? "playwriter follow deferred: no cached node_modules for its lockfile; gm install builds it" : "; playwriter follow deferred: no cached node_modules for its lockfile; gm install builds it";
+                done.status += done.status.empty() ? "playwriter follow deferred: its node_modules is being cached in the background; the next update switches to it" : "; playwriter follow deferred: its node_modules is being cached in the background; the next update switches to it";
             }
         }
         return done;
