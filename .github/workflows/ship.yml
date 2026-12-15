@@ -17,7 +17,7 @@ concurrency:
 
 env:
   BUILD: build/rel-edge
-  ELSEWHERE: check-idle-cpu check-worker-growth check-update-checkout check-update-checked check-handover-in-flight check-relay-reexec check-asan-retention
+  ELSEWHERE: check-playwriter-platform check-idle-cpu check-worker-growth check-update-checkout check-update-checked check-handover-in-flight check-relay-reexec check-asan-retention
 
 jobs:
   build:

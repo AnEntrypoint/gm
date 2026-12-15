@@ -1,0 +1,45 @@
+name: platform
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GM_CHECK_DEADLINE_S: "1500"
+
+jobs:
+  witness:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            preset: arm64-macos-release
+          - os: windows-latest
+            preset: x64-windows-release
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        shell: bash
+        run: echo "GMNEW_VERSION=${GITHUB_SHA:0:7}-1" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/ninja
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+        with:
+          arch: x64
+      - name: Build gm and gm-tool
+        shell: bash
+        run: |
+          cmake --preset ${{ matrix.preset }} -DGMNEW_VERSION=$GMNEW_VERSION
+          cmake --build build/${{ matrix.preset }} --target gm gm-core gm-tool gm_skills
+      - name: Playwriter platform witness
+        shell: bash
+        run: |
+          host=build/${{ matrix.preset }}/native/components/host
+          tool=build/${{ matrix.preset }}/native/components/tool/gm-tool
+          if [ "$RUNNER_OS" = Windows ]; then gm="$host/gm.exe"; tool="$tool.exe"; else gm="$host/gm"; fi
+          "$tool" check "$gm" check-playwriter-platform
