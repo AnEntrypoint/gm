@@ -234,7 +234,6 @@ CheckResult check_browser_second_gate(const std::string&) {
 }
 
 CheckResult check_gate_handoff(const std::string&) {
-    unset_env("GPU_CHROME_ICD");
     set_env("PLAYWRITER_CHROMIUM_ARGS", "[\"--enable-unsafe-webgpu\",\"--enable-features=Vulkan\"]");
     return with_started_gate("gate-handoff", {}, [](const StartedGate& first, const Context& context, CheckResult& result) {
         const fs::path checkout = checkout_of(fs::current_path());
