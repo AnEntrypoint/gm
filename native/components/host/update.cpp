@@ -214,11 +214,15 @@ std::optional<std::uint64_t> probe_size(const std::string& url, const fs::path& 
     return total;
 }
 
+constexpr std::chrono::seconds kStallTimeout{120};
+constexpr std::uint64_t kDownloadAttempts = 3;
+
 std::optional<std::string> run_transfers(std::vector<Transfer>& transfers, std::uint64_t total, const std::string& label, const UpdateLog& log) {
     const TransferRegistration registration(transfers);
     const auto began = std::chrono::steady_clock::now();
-    const auto deadline = began + std::chrono::milliseconds(kArchiveTimeoutMs);
     auto reported = began;
+    auto progress_at = began;
+    std::uint64_t progress_bytes = 0;
     std::vector<std::optional<int>> exited(transfers.size());
     const auto bytes_so_far = [&] {
         std::uint64_t sum = 0;
@@ -246,13 +250,16 @@ std::optional<std::string> run_transfers(std::vector<Transfer>& transfers, std::
         }
         if (all_done) break;
         const auto now = std::chrono::steady_clock::now();
-        if (now >= deadline) {
+        const std::uint64_t done = bytes_so_far();
+        if (done != progress_bytes) {
+            progress_bytes = done;
+            progress_at = now;
+        } else if (now - progress_at >= kStallTimeout) {
             stop_all();
-            return label + " timed out";
+            return label + " stalled: no bytes for " + std::to_string(kStallTimeout.count()) + " s";
         }
         if (log && now - reported >= std::chrono::seconds(10)) {
             reported = now;
-            const std::uint64_t done = bytes_so_far();
             const double seconds = std::chrono::duration<double>(now - began).count();
             log("update: " + label + " " + std::to_string(done * 100 / (std::max<std::uint64_t>)(total, 1)) + "% (" + megabytes(done) + " of " + megabytes(total) +
                 ", " + std::to_string(static_cast<int>(static_cast<double>(done) / 1048576.0 / (std::max)(seconds, 0.001))) + " MB/s)");
@@ -304,7 +311,7 @@ std::optional<std::string> download(const std::string& url, const fs::path& dest
             if (have == expected) continue;
             const fs::path tail = parts_dir / (name + ".part" + std::to_string(i) + ".tail");
             fs::remove(tail, ec);
-            auto spawned = proc::Child::spawn({"curl", "-fsSL", "--max-time", "900", "-r", std::to_string(first + have) + "-" + std::to_string(last), "-o", tail.string(), url});
+            auto spawned = proc::Child::spawn({"curl", "-fsSL", "--speed-limit", "1024", "--speed-time", "120", "-r", std::to_string(first + have) + "-" + std::to_string(last), "-o", tail.string(), url});
             if (!spawned) {
                 for (Transfer& transfer : transfers) transfer.child->kill();
                 return "download " + url + ": " + spawned.error();
@@ -328,6 +335,12 @@ std::optional<std::string> download(const std::string& url, const fs::path& dest
             }
             if (error) return "download " + url + ": " + *error;
         }
+        for (std::size_t i = 0; i < parts.size(); ++i) {
+            const std::uint64_t first = i * chunk;
+            const std::uint64_t expected = std::min(*total, first + chunk) - first;
+            std::error_code size_ec;
+            if (static_cast<std::uint64_t>(fs::file_size(parts[i], size_ec)) != expected || size_ec) return "download " + url + ": range " + std::to_string(i) + " is short; the next attempt resumes it";
+        }
         {
             std::ofstream joined(destination, std::ios::binary | std::ios::trunc);
             for (const fs::path& part : parts) {
@@ -341,7 +354,7 @@ std::optional<std::string> download(const std::string& url, const fs::path& dest
         for (const fs::path& part : parts) fs::remove(part, ec);
         return std::nullopt;
     }
-    auto spawned = proc::Child::spawn({"curl", "-fsSL", "--max-time", "900", "-o", destination.string(), url});
+    auto spawned = proc::Child::spawn({"curl", "-fsSL", "--speed-limit", "1024", "--speed-time", "120", "-o", destination.string(), url});
     if (!spawned) return "download " + url + ": " + spawned.error();
     std::vector<Transfer> single{Transfer{*spawned, destination, 0, destination}};
     if (log) log("update: downloading " + name + (total ? " (" + megabytes(*total) + ", one stream)" : std::string(" (size unknown, one stream)")));
@@ -813,8 +826,15 @@ UpdateResult update_once(const UpdatePolicy& policy, UpdateResult result) {
     fs::create_directories(staging);
     const fs::path archive = staging / asset->second.file;
     const fs::path downloads = policy.install_dir / kDownloadsName;
-    if (auto error = download(url_base(policy.url) + "/" + asset->second.file, archive, policy.log, downloads)) return failed(std::move(result), *error);
-    if (auto error = verify_archive(archive, asset->second)) return failed(std::move(result), *error);
+    const std::string archive_url = url_base(policy.url) + "/" + asset->second.file;
+    std::optional<std::string> failure;
+    for (std::uint64_t attempt = 1; attempt <= kDownloadAttempts; ++attempt) {
+        failure = download(archive_url, archive, policy.log, downloads);
+        if (!failure) failure = verify_archive(archive, asset->second);
+        if (!failure) break;
+        if (policy.log && attempt < kDownloadAttempts) policy.log("update: " + *failure + "; attempt " + std::to_string(attempt) + " of " + std::to_string(kDownloadAttempts) + " failed, retrying");
+    }
+    if (failure) return failed(std::move(result), *failure);
     const fs::path unpacked = staging / "unpacked";
     if (auto error = unpack(archive, unpacked)) return failed(std::move(result), *error);
     fs::path installed = policy.install_dir;
