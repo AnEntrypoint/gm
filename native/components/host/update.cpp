@@ -337,7 +337,7 @@ std::optional<std::string> download(const std::string& url, const fs::path& dest
         }
         for (std::size_t i = 0; i < parts.size(); ++i) {
             const std::uint64_t first = i * chunk;
-            const std::uint64_t expected = std::min(*total, first + chunk) - first;
+            const std::uint64_t expected = (std::min)(*total, first + chunk) - first;
             std::error_code size_ec;
             if (static_cast<std::uint64_t>(fs::file_size(parts[i], size_ec)) != expected || size_ec) return "download " + url + ": range " + std::to_string(i) + " is short; the next attempt resumes it";
         }
