@@ -1138,6 +1138,9 @@ struct Server::State {
             for (const Value& event : history) {
                 std::string kind = event.find("kind") ? event.find("kind")->as_string() : "";
                 note_shown(s(), kind, event);
+                if (kind == "result" && event.find("tool") && event.find("tool")->as_string() == "next_context" && is_ok(event)) {
+                    if (auto reply_seq = seq_field(event, "seq")) s().shown = *reply_seq;
+                }
                 if (kind == "result" && event.find("tool") && event.find("tool")->as_string() == "next_context" && is_ok(event) &&
                     event.find("progress") == nullptr) {
                     s().steps += 1;
