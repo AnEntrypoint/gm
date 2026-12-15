@@ -1,0 +1,40 @@
+name: build-arm64-macos
+
+on:
+  workflow_call:
+    inputs:
+      os:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        shell: bash
+        run: echo "GMNEW_VERSION=${GITHUB_SHA:0:7}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/ninja
+      - name: Configure and build
+        shell: bash
+        run: |
+          build_once() {
+            cmake --preset arm64-macos-release -DGMNEW_VERSION=$GMNEW_VERSION &&
+              cmake --build build/arm64-macos-release
+          }
+          build_once || { echo "build leg failed; retrying once with a fresh configure"; cmake --preset arm64-macos-release --fresh -DGMNEW_VERSION=$GMNEW_VERSION && cmake --build build/arm64-macos-release; }
+      - name: Package
+        shell: bash
+        run: build/arm64-macos-release/native/components/tool/gm-tool package --target arm64-macos --build-dir build/arm64-macos-release --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gmnew-arm64-macos
+          path: dist/gmnew-arm64-macos.*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
