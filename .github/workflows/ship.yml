@@ -263,8 +263,31 @@ jobs:
           chmod +x "$BUILD-staged/build/tool/gm-tool"
           env -u LD_PRELOAD "$BUILD-staged/build/tool/gm-tool" check build/asan/native/components/host/gm check-asan-retention
 
+  windows-compile:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        shell: bash
+        run: echo "GMNEW_VERSION=${GITHUB_SHA:0:7}-1" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/ninja
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - uses: actions/cache@v4
+        with:
+          path: build/x64-windows-release
+          key: windows-compile-${{ hashFiles('native/**', 'cmake/**', 'CMakeLists.txt', 'CMakePresets.json') }}
+          restore-keys: windows-compile-
+      - name: Compile the host and the tool for Windows
+        shell: bash
+        run: |
+          cmake --preset x64-windows-release -DGMNEW_VERSION=$GMNEW_VERSION
+          cmake --build build/x64-windows-release --target gm gm-tool
+
   gate:
-    needs: [build, shard, timing, copy, asan]
+    needs: [build, shard, timing, copy, asan, windows-compile]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
