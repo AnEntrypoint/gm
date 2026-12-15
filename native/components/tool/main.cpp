@@ -136,6 +136,7 @@ gm::tool::CheckResult run_within_deadline(const Check& check, const std::string&
 
 int run_checks(const std::vector<std::string>& args) {
     if (args.size() < 2) return usage();
+    if (std::getenv("PLAYWRITER_NO_SANDBOX") == nullptr) gm::tool::set_env("PLAYWRITER_NO_SANDBOX", "1");
     const ScratchRoot scratch;
     const std::string binary = std::filesystem::absolute(args[1]).string();
     const std::vector<std::string> names(args.begin() + 2, args.end());
