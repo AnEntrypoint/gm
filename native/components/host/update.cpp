@@ -214,6 +214,12 @@ std::optional<std::uint64_t> probe_size(const std::string& url, const fs::path& 
     return total;
 }
 
+std::string rate_text(double megabytes_received, double seconds) {
+    std::ostringstream text;
+    text << std::fixed << std::setprecision(1) << megabytes_received / (std::max)(seconds, 0.001) << " MB/s";
+    return text.str();
+}
+
 constexpr std::chrono::seconds kStallTimeout{120};
 constexpr std::uint64_t kDownloadAttempts = 3;
 
@@ -233,6 +239,7 @@ std::optional<std::string> run_transfers(std::vector<Transfer>& transfers, std::
         }
         return sum;
     };
+    const std::uint64_t held = bytes_so_far();
     const auto stop_all = [&] {
         for (Transfer& transfer : transfers) transfer.child->kill();
     };
@@ -261,15 +268,19 @@ std::optional<std::string> run_transfers(std::vector<Transfer>& transfers, std::
         if (log && now - reported >= std::chrono::seconds(10)) {
             reported = now;
             const double seconds = std::chrono::duration<double>(now - began).count();
-            log("update: " + label + " " + std::to_string(done * 100 / (std::max<std::uint64_t>)(total, 1)) + "% (" + megabytes(done) + " of " + megabytes(total) +
-                ", " + std::to_string(static_cast<int>(static_cast<double>(done) / 1048576.0 / (std::max)(seconds, 0.001))) + " MB/s)");
+            const std::string rate = rate_text(static_cast<double>(done - held) / 1048576.0, seconds);
+            if (total > 0) {
+                log("update: " + label + " " + std::to_string(done * 100 / total) + "% (" + megabytes(done) + " of " + megabytes(total) + ", " + rate + ")");
+            } else {
+                log("update: " + label + " " + megabytes(done) + " received, " + rate + " (size unknown)");
+            }
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
     }
     if (log) {
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
-        log("update: " + label + " finished: " + megabytes(total) + " in " + std::to_string(static_cast<int>(seconds + 0.5)) + " s (" +
-            std::to_string(static_cast<int>(static_cast<double>(total) / 1048576.0 / (std::max)(seconds, 0.001))) + " MB/s)");
+        const std::uint64_t got = bytes_so_far();
+        log("update: " + label + " finished: " + megabytes(got) + " in " + std::to_string(static_cast<int>(seconds + 0.5)) + " s (" + rate_text(static_cast<double>(got - held) / 1048576.0, seconds) + ")");
     }
     return std::nullopt;
 }
