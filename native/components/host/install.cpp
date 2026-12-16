@@ -239,7 +239,6 @@ std::optional<std::string> check_playwriter_launch(const fs::path& dir) {
     return std::nullopt;
 }
 
-constexpr std::string_view kPlaywriterBusy = "playwriter busy: ";
 constexpr std::string_view kPlaywriterDeferred = "deferred: ";
 
 #include <functional>
@@ -424,20 +423,24 @@ std::string current_name(const fs::path& pwdir) {
 
 std::optional<std::string> migrate_playwriter_layout(const fs::path& pwdir) {
     std::error_code ec;
-    if (!fs::is_directory(pwdir, ec) || fs::exists(pwdir / "current", ec) || fs::is_symlink(pwdir / "current", ec)) return std::nullopt;
+    if (!fs::is_directory(pwdir, ec)) return std::nullopt;
+    const bool current_valid = fs::exists(pwdir / "current", ec) && playwriter_valid(playwriter_current_dir(pwdir));
     std::vector<std::string> entries;
     for (const fs::directory_entry& entry : fs::directory_iterator(pwdir, ec)) {
         const std::string name = entry.path().filename().string();
-        if (name != "versions") entries.push_back(name);
+        if (name == "versions" || name == "current" || entry.is_symlink(ec)) continue;
+        entries.push_back(name);
     }
     if (entries.empty()) return std::nullopt;
-    if (const long pid = playwriter_user(pwdir)) {
-        return std::string(kPlaywriterBusy) + "the playwriter in " + pwdir.string() + " is in use by process " + std::to_string(pid) +
-               " (a gate or server started from its old layout); it moves into versions/ when no process runs from it";
+    if (playwriter_user(pwdir)) {
+        if (!current_valid) return std::nullopt;
+        if (std::find(entries.begin(), entries.end(), "bin") == entries.end()) return std::nullopt;
+        entries = {"bin"};
     }
     std::string name = pinned_of(pwdir);
     if (name.empty()) name = "legacy";
-    const fs::path target = pwdir / "versions" / name;
+    fs::path target = pwdir / "versions" / name;
+    if (fs::exists(target, ec)) target = pwdir / "versions" / (name + "-" + std::to_string(wall_ms()));
     fs::create_directories(target, ec);
     for (const std::string& entry : entries) {
         fs::rename(pwdir / entry, target / entry, ec);
@@ -596,6 +599,7 @@ std::optional<std::string> install_playwriter_files(const fs::path& root, bool a
     if (ec) return "cannot create " + (pwdir / "versions").string() + ": " + ec.message();
     const fs::path current = playwriter_current_dir(pwdir);
     if (fs::exists(current, ec) && playwriter_valid(current)) {
+        if (auto error = migrate_playwriter_layout(pwdir)) return error;
         link_playwriter_compat(pwdir);
         if (fs::exists(current / "node_modules" / "playwriter" / "bin.js", ec)) {
             if (auto error = link_playwriter_command(current)) return error;
@@ -613,6 +617,7 @@ std::optional<std::string> install_playwriter_files(const fs::path& root, bool a
         if (auto error = build_playwriter_version(root, pwdir, copy_from, allow_npm)) return error;
         if (auto error = switch_playwriter_current(pwdir, kPlaywriterPin)) return error;
     }
+    if (auto error = migrate_playwriter_layout(pwdir)) return error;
     link_playwriter_compat(pwdir);
     prune_playwriter_versions(pwdir, kPlaywriterPin);
     std::cout << "playwriter " << kPlaywriterPin << " is current in " << pwdir.string() << "\n";
