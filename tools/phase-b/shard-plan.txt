@@ -74,6 +74,7 @@ check-installed-stamp 8
 check-update-order 6
 check-update-verify 1
 check-playwriter-swap 7
+check-playwriter-client-launch 7
 check-job-running-progress 4
 check-next-hold-cap 6
 check-run-code-edge 8
