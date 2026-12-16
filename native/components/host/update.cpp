@@ -609,7 +609,9 @@ bool acquire_update_lock(const fs::path& install_dir) {
 
 UpdatePolicy policy_from_environment(const fs::path& install_dir) {
     UpdatePolicy policy;
-    policy.install_dir = install_dir;
+    std::error_code canon_ec;
+    const fs::path canonical = fs::weakly_canonical(install_dir, canon_ec);
+    policy.install_dir = canon_ec ? install_dir : canonical;
     const char* url = std::getenv("GMNEW_UPDATE_URL");
     if (url != nullptr && *url != '\0') policy.url = url;
     const char* auto_update = std::getenv("GMNEW_AUTO_UPDATE");
@@ -767,15 +769,17 @@ UpdateResult current_build(UpdateResult result, const UpdatePolicy& policy, std:
 }
 
 UpdateResult update_once(const UpdatePolicy& policy, UpdateResult result) {
-    const fs::path staging = policy.install_dir / kStagingName;
+    fs::path base = policy.install_dir;
+    if (base.parent_path().filename() == "versions") base = base.parent_path().parent_path();
+    const fs::path staging = base / kStagingName;
 
     UpdateState state = read_update_state(policy.install_dir);
     result.manifest = state.manifest;
     if (!policy.force && !state.manifest.empty() && checked_recently(state, now_ms(), policy.interval))
         return current_build(std::move(result), policy, "already current");
-    if (!acquire_update_lock(policy.install_dir))
+    if (!acquire_update_lock(base))
         return current_build(std::move(result), policy, "another update is running");
-    const ScopedRemoval unlock(policy.install_dir / kLockName);
+    const ScopedRemoval unlock(base / kLockName);
     const ScopedRemoval cleanup(staging);
 
     state = read_update_state(policy.install_dir);
@@ -836,7 +840,7 @@ UpdateResult update_once(const UpdatePolicy& policy, UpdateResult result) {
 
     fs::create_directories(staging);
     const fs::path archive = staging / asset->second.file;
-    const fs::path downloads = policy.install_dir / kDownloadsName;
+    const fs::path downloads = base / kDownloadsName;
     const std::string archive_url = url_base(policy.url) + "/" + asset->second.file;
     std::optional<std::string> failure;
     for (std::uint64_t attempt = 1; attempt <= kDownloadAttempts; ++attempt) {
