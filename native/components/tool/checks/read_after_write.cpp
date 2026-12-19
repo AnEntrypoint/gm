@@ -42,7 +42,7 @@ CheckResult check_read_after_write(const std::string& binary) {
             session.body(kRead);
             session.body(kRead);
             const std::string repeat = session.body(kRead);
-            expect(pointer(repeat), "a repeat read with no write in between should be a pointer, got: " + repeat.substr(0, 200));
+            expect(!pointer(repeat) && contains(repeat, "v0"), "a repeat read with no write in between should return the content, got: " + repeat.substr(0, 200));
 
             const std::string edit = session.body(
                 "await gm.edit_file({ path: 'f.txt', old: 'v0', new: 'v1' }); const first = await gm.read_file({ path: 'f.txt' }); return JSON.stringify(first);");

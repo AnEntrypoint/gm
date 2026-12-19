@@ -761,6 +761,13 @@ Witness, ctest -R gm_mcp_test -V: "9: bounded event: seq=7 next_contextChars=925
 - Scope: job_status output is not condensed; background job files remain the lossless path. The log's outputChars/outputDigest describe the returned (condensed) text when condensation happens, which is the text that actually reached the body.
 
 
+## Body reads and run_shell cuts (2026-12-19)
+
+- read_file no longer answers an identical repeat read with a `<<<gm-pointer>>>` line. body_call emitted it when the same call repeated on an unchanged file while no shell job was open, and a body that used the reply as file text got the marker instead of the content. The pointer, the per-connection read marks and the write refusal for pointer text are removed; the `fresh` argument is still accepted and has no effect.
+- run_shell replies are no longer cut at 12000 characters by the server (kBoundedVerbs is read_file only). `raw: true` and `full: true` both return the whole text inline up to 1048576 characters; a longer text is cut there with a cut line, and outputPath holds all of it. Before this, full: true was ignored by the verb: it condensed and cut at 20000 characters anyway, while the cut line promised full=true.
+- The default still condenses output over 200 lines or 16384 characters, and its outputPath holds the whole text (read_file pages it with unit chars). Captured output stops at 16777216 characters; a stopped reply sets truncated true and complete false.
+- Witness: gm-tool check <binary> check-run-shell-cut-first-line check-cut-marker check-read-after-write parity-contract.
+
 ## Redact every *.env name (2026-11-05)
 
 - A witness grep on /tmp/gm-witness.env printed its TOGETHERAI value unmasked: is_dotenv/shownText only recognised basenames equal to `.env` or starting with `.env.`. Files named `prod.env` or `prod.env.local` are common and can hold the same keys.

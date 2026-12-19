@@ -418,13 +418,13 @@ void w23(const Context& context, Row& row) {
         "const again = await gm.read_file({ path: 'big.txt' });\n"
         "const fresh = await gm.read_file({ path: 'big.txt', fresh: true });\n"
         "const whole = await gm.read_file({ path: 'big.txt', full: true });\n"
-        "return { first: first.output.length, truncated: first.truncated, omitted: first.omittedChars, pointer: again.step !== undefined && again.output.length < 200, fresh: fresh.output.length, whole: whole.output.length };");
+        "return { first: first.output.length, truncated: first.truncated, omitted: first.omittedChars, again: again.output.length, fresh: fresh.output.length, whole: whole.output.length };");
     const double first = number_of(reply, "output.first");
     const double omitted = number_of(reply, "output.omitted");
     row.line = "bounded first read " + std::to_string(static_cast<long long>(first)) + " chars, omitted " + std::to_string(static_cast<long long>(omitted)) + "; full read " +
                std::to_string(static_cast<long long>(number_of(reply, "output.whole")));
     row.expect(first >= 6000 && first < 6400 && is_true(reply, "output.truncated") && omitted > 11000, "an 18000 char read was not bounded to about 6000 chars: " + clip(reply));
-    row.expect(is_true(reply, "output.pointer"), "an identical repeat read was not a pointer: " + clip(reply));
+    row.expect(number_of(reply, "output.again") == first, "an identical repeat read did not return the same content: " + clip(reply));
     row.expect(number_of(reply, "output.fresh") == first, "a fresh read did not read again: " + clip(reply));
     row.expect(number_of(reply, "output.whole") == 18000, "a full read did not return all 18000 chars: " + clip(reply));
 }
@@ -438,12 +438,13 @@ void w24(const Context& context, Row& row) {
         "const g = await gm.run_shell({ command: 'grep match many.txt' });\n"
         "const t = await gm.run_shell({ command: 'echo test-run; seq 1 2000 | sed \"s/^/ok /\"; echo \"FAIL case x\"' });\n"
         "const d = await gm.run_shell({ command: 'cat many.txt', raw: true });\n"
-        "return { grepLen: g.output.length, grepOutPath: g.outputPath !== undefined, testLen: t.output.length, testHasFailure: t.output.includes(\"FAIL case x\"), dumpLen: d.output.length, dumpPath: d.outputPath !== undefined };");
+        "const whole = await gm.read_file({ path: 'many.txt', full: true });\n"
+        "return { grepLen: g.output.length, grepOutPath: g.outputPath !== undefined, testLen: t.output.length, testHasFailure: t.output.includes(\"FAIL case x\"), dumpLen: d.output.length, dumpTruncated: d.truncated === true, fileLen: whole.output.length };");
     row.line = "grep inline " + std::to_string(static_cast<long long>(number_of(reply, "output.grepLen"))) + ", test inline " + std::to_string(static_cast<long long>(number_of(reply, "output.testLen"))) +
                ", dump inline " + std::to_string(static_cast<long long>(number_of(reply, "output.dumpLen")));
     row.expect(number_of(reply, "output.grepLen", 1e9) < 6000 && is_true(reply, "output.grepOutPath"), "a long grep output was not bounded with an outputPath: " + clip(reply));
     row.expect(number_of(reply, "output.testLen", 1e9) < 6000 && is_true(reply, "output.testHasFailure"), "a long test output was not bounded with its failure line kept: " + clip(reply));
-    row.expect(number_of(reply, "output.dumpLen", 1e9) <= 6000 && is_true(reply, "output.dumpPath"), "a raw file dump was not bounded with an outputPath: " + clip(reply));
+    row.expect(number_of(reply, "output.dumpLen", 1e9) == number_of(reply, "output.fileLen", -1) && !is_true(reply, "output.dumpTruncated"), "a raw file dump was not the whole text: " + clip(reply));
 }
 
 }
