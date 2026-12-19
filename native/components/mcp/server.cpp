@@ -647,6 +647,12 @@ struct Server::State {
     std::string announced_tools;
     std::string announced_prompts;
 
+    struct ReadMark {
+        int step = 0;
+        std::uintmax_t size = 0;
+        fs::file_time_type mtime{};
+    };
+
     struct Session {
         fs::path run_dir;
         std::string run_id;
@@ -685,6 +691,8 @@ struct Server::State {
         bool own_only = true;
         std::optional<Value> recovery;
         std::string rules_baseline;
+        std::map<std::string, ReadMark> read_marks;
+        std::mutex marks_lock;
     };
     std::unique_ptr<Session> session;
     std::vector<std::unique_ptr<Session>> retired;
@@ -692,6 +700,14 @@ struct Server::State {
     struct Gate {
         std::shared_mutex lock;
         bool alive = true;
+    };
+
+    struct ReadDelivery {
+        std::string key;
+        std::uintmax_t size = 0;
+        fs::file_time_type mtime{};
+        std::string digest;
+        bool fresh = false;
     };
 
     struct BodyJob {
@@ -719,6 +735,7 @@ struct Server::State {
         bool stuck = false;
         std::uint64_t reminders = 0;
         std::vector<std::string> started_jobs;
+        std::vector<ReadDelivery> reads;
         std::optional<Value> value;
         std::string error;
         std::thread thread;
@@ -2693,6 +2710,7 @@ struct Server::State {
     }
 
     Value run_code(const Value& args);
+    Value model_reply(const BodyJob& job, const Value& value);
     bool skill_read() {
         std::lock_guard guard(mu);
         return gm_skill_read;
@@ -3773,6 +3791,35 @@ Value bounded_output(Value result, const Value& args, const fs::path& run_dir, c
     return result;
 }
 
+constexpr std::size_t kReadMarkLimit = 512;
+
+struct FileStamp {
+    std::uintmax_t size;
+    fs::file_time_type mtime;
+};
+
+std::optional<fs::path> read_target(const Value& args, const fs::path& workspace) {
+    const Value* path = args.find("path");
+    if (path == nullptr || !path->is_string() || path->as_string().starts_with("skill://")) return std::nullopt;
+    const fs::path given(path->as_string());
+    return given.is_absolute() ? given : workspace / given;
+}
+
+std::optional<FileStamp> file_stamp(const fs::path& target) {
+    std::error_code ec;
+    if (!fs::is_regular_file(target, ec)) return std::nullopt;
+    const auto size = fs::file_size(target, ec);
+    if (ec) return std::nullopt;
+    const auto mtime = fs::last_write_time(target, ec);
+    if (ec) return std::nullopt;
+    return FileStamp{size, mtime};
+}
+
+std::optional<FileStamp> read_stamp(const Value& args, const fs::path& workspace) {
+    const std::optional<fs::path> target = read_target(args, workspace);
+    return target ? file_stamp(*target) : std::nullopt;
+}
+
 Value body_call(VerbTable& verbs, const std::string& name, const Value& args, Server::State::Session& owner) {
     Value result = verbs.call(name, args);
     if (kBoundedVerbs.contains(name)) result = bounded_output(std::move(result), args, owner.run_dir, name);
@@ -3835,7 +3882,16 @@ public:
             } else if (name == "task_set") {
                 result = state_.task_set_from_body(args);
             } else {
+                const std::optional<FileStamp> stamp = name == "read_file" ? read_stamp(args, state_.options.workspace) : std::nullopt;
+                const bool quiet_before = stamp.has_value() && !state_.shell_jobs_open();
                 result = body_call(state_.verbs, name, args, owner);
+                if (stamp && quiet_before && is_ok(result) && !state_.shell_jobs_open()) {
+                    const Value* output = result.find("output");
+                    if (output != nullptr && output->is_string()) {
+                        std::lock_guard job_guard(job_->lock);
+                        if (job_->reads.size() < kReadMarkLimit) job_->reads.push_back({name + json::dump(args), stamp->size, stamp->mtime, sha256_hex(output->as_string()), flag_set(args, "fresh")});
+                    }
+                }
                 if (name == "job_start" && is_ok(result)) {
                     std::lock_guard job_guard(job_->lock);
                     job_->started_jobs.push_back(Server::State::string_of(args, "job"));
@@ -3905,6 +3961,54 @@ Server::State::~State() {
                   << " ms of shutdown; detached\n";
         job->thread.detach();
     }
+}
+
+Value Server::State::model_reply(const BodyJob& job, const Value& value) {
+    if (job.reads.empty()) return value;
+    Session& owner = *job.owner;
+    const bool quiet = !shell_jobs_open();
+    std::vector<const ReadDelivery*> delivered;
+    std::lock_guard guard(owner.marks_lock);
+    const std::function<Value(const Value&)> visit = [&](const Value& node) -> Value {
+        if (node.is_array()) {
+            Value out = array();
+            for (const Value& item : node.as_array()) out.push(visit(item));
+            return out;
+        }
+        if (node.is_object()) {
+            Value out = object();
+            for (const json::Member& member : node.as_object()) out.set(member.first, visit(member.second));
+            return out;
+        }
+        if (!node.is_string()) return node;
+        const std::string digest = sha256_hex(node.as_string());
+        std::vector<const ReadDelivery*> matches;
+        bool wants_content = false;
+        for (const ReadDelivery& read : job.reads) {
+            if (read.digest != digest) continue;
+            matches.push_back(&read);
+            wants_content = wants_content || read.fresh;
+        }
+        if (matches.empty()) return node;
+        if (quiet && !wants_content) {
+            for (const ReadDelivery* read : matches) {
+                const auto found = owner.read_marks.find(read->key);
+                if (found != owner.read_marks.end() && found->second.size == read->size && found->second.mtime == read->mtime) {
+                    return Value(gm::marker::pointer_line(static_cast<std::uint64_t>(found->second.step)));
+                }
+            }
+        }
+        delivered.insert(delivered.end(), matches.begin(), matches.end());
+        return node;
+    };
+    Value out = visit(value);
+    if (quiet) {
+        for (const ReadDelivery* read : delivered) {
+            if (owner.read_marks.size() >= kReadMarkLimit && !owner.read_marks.contains(read->key)) owner.read_marks.clear();
+            owner.read_marks[read->key] = {job.step, read->size, read->mtime};
+        }
+    }
+    return out;
 }
 
 Value Server::State::run_code(const Value& args) {
@@ -4003,12 +4107,13 @@ Value Server::State::run_code(const Value& args) {
                     std::erase(bodies, job);
                 }
                 if (!job->value) return with_seq(object().set("ok", false).set("error", job->error).set("loads", array()));
-                const std::string text = job->value->is_string() ? job->value->as_string() : json::dump(*job->value);
+                const Value delivered = model_reply(*job, *job->value);
+                const std::string text = delivered.is_string() ? delivered.as_string() : json::dump(delivered);
                 std::size_t length = gm::utf16_length(text);
                 json::Value result(json::Object{});
                 result.set("ok", true);
-                if ((job->value->is_object() || job->value->is_array() || job->value->is_string()) && length <= kOutputCap) {
-                    result.set("output", *job->value);
+                if ((delivered.is_object() || delivered.is_array() || delivered.is_string()) && length <= kOutputCap) {
+                    result.set("output", delivered);
                     result.set("truncated", false);
                 } else {
                     add_cut_run(result, text, length, s().log->dir(), "output");
