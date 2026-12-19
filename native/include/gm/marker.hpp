@@ -9,7 +9,6 @@
 namespace gm::marker {
 
 inline constexpr std::string_view kCutMarker = "<<<gm-cut";
-inline constexpr std::string_view kPointerMarker = "<<<gm-pointer";
 inline constexpr std::string_view kCutHere = "<<<gm-cut-here>>>";
 inline constexpr std::size_t kInlineChars = 12000;
 
@@ -30,10 +29,6 @@ inline std::string escape_content(std::string_view text) {
         }
     }
     return out;
-}
-
-inline std::string pointer_line(std::uint64_t step) {
-    return std::string(kPointerMarker) + " step=" + std::to_string(step) + " fresh=true>>>";
 }
 
 inline bool expect(std::string_view text, std::size_t& at, std::string_view part) {
@@ -60,21 +55,10 @@ inline std::optional<std::string> cut_path(std::string_view text) {
     return std::nullopt;
 }
 
-inline bool has_pointer(std::string_view text) {
-    for (std::size_t at = text.find(kPointerMarker); at != std::string_view::npos; at = text.find(kPointerMarker, at + 1)) {
-        std::size_t cursor = at + kPointerMarker.size();
-        if (expect(text, cursor, " step=") && digits(text, cursor) && expect(text, cursor, " fresh=true>>>")) return true;
-    }
-    return false;
-}
-
 inline std::optional<std::string> write_refusal(std::string_view text, std::string_view verb) {
     if (const std::optional<std::string> path = cut_path(text)) {
         return std::string(verb) + " refused: the text holds a cut from a bounded reply, not file text; the whole text is at outputPath " + *path +
                ", so call the read with full: true and write that text";
-    }
-    if (has_pointer(text)) {
-        return std::string(verb) + " refused: the text is a repeat-read pointer, not file text; call the read again with fresh: true, then write its output as the content";
     }
     return std::nullopt;
 }

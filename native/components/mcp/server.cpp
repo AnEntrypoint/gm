@@ -647,13 +647,6 @@ struct Server::State {
     std::string announced_tools;
     std::string announced_prompts;
 
-    struct ReadMark {
-        int step = 0;
-        std::optional<std::uint64_t> action;
-        std::uintmax_t size = 0;
-        fs::file_time_type mtime{};
-    };
-
     struct Session {
         fs::path run_dir;
         std::string run_id;
@@ -692,8 +685,6 @@ struct Server::State {
         bool own_only = true;
         std::optional<Value> recovery;
         std::string rules_baseline;
-        std::map<std::string, ReadMark> read_marks;
-        std::mutex marks_lock;
     };
     std::unique_ptr<Session> session;
     std::vector<std::unique_ptr<Session>> retired;
@@ -3730,34 +3721,11 @@ namespace {
 
 constexpr std::size_t kInlineHeadChars = 4500;
 constexpr std::size_t kInlineTailChars = 1500;
-constexpr std::size_t kSearchHeadChars = 2000;
-constexpr std::size_t kTestFailureLines = 30;
-constexpr std::size_t kTestTailLines = 10;
-const std::regex kSearchCommand(R"((^|[\s|&;(])(grep|rg)\s)");
-const std::regex kDumpCommand(R"(^\s*(cd [^;&|]*&&\s*)?(cat|sed -n|head|tail)\s)");
-const std::regex kTestCommand(R"((^|[\s|&;(])(test|pytest|jest|vitest|mocha|tsc)\b)");
-const std::set<std::string> kBoundedVerbs = {"read_file", "run_shell"};
-const std::set<std::string> kRepeatableVerbs = {"read_file"};
-constexpr std::size_t kReadMarkLimit = 512;
+const std::set<std::string> kBoundedVerbs = {"read_file"};
 
 bool flag_set(const Value& args, const char* key) {
     const Value* value = args.find(key);
     return value != nullptr && value->is_bool() && value->as_bool();
-}
-
-std::string join_lines(const std::vector<std::string>& lines, std::size_t from, std::size_t to) {
-    std::string out;
-    for (std::size_t i = from; i < to; ++i) out += lines[i] + "\n";
-    return out;
-}
-
-bool mentions_failure(const std::string& line) {
-    std::string lower = line;
-    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    for (const char* word : {"fail", "error", "not ok", "panic"}) {
-        if (lower.find(word) != std::string::npos) return true;
-    }
-    return false;
 }
 
 struct ShownPart {
@@ -3765,29 +3733,9 @@ struct ShownPart {
     std::size_t next;
 };
 
-ShownPart shown_part(const std::string& text, const std::string& command, const std::string& name) {
+ShownPart shown_part(const std::string& text) {
     const std::size_t total = gm::utf16_length(text);
-    if (name == "run_shell" && std::regex_search(command, kSearchCommand)) {
-        std::string head = js_prefix(text, kSearchHeadChars);
-        const std::size_t cut = head.rfind('\n');
-        if (head.size() < text.size() && cut != std::string::npos) head.resize(cut + 1);
-        return {head, gm::utf16_length(head)};
-    }
-    if (name == "run_shell" && std::regex_search(command, kTestCommand)) {
-        const std::vector<std::string> lines = split_lines(text);
-        std::vector<std::string> failures;
-        for (const std::string& line : lines) {
-            if (failures.size() < kTestFailureLines && mentions_failure(line)) failures.push_back(line);
-        }
-        if (!failures.empty()) {
-            const std::size_t tail_from = lines.size() > kTestTailLines ? lines.size() - kTestTailLines : 0;
-            std::string body = join_lines(failures, 0, failures.size()) + "\n" + std::string(gm::marker::kCutHere) + "\n" + join_lines(lines, tail_from, lines.size());
-            if (gm::utf16_length(body) > gm::marker::kInlineChars) body = js_prefix(body, gm::marker::kInlineChars);
-            return {body, gm::utf16_length(body)};
-        }
-    }
     const std::string head = js_prefix(text, kInlineHeadChars);
-    if (name == "run_shell" && std::regex_search(command, kDumpCommand)) return {head, gm::utf16_length(head)};
     const std::string tail = text.substr(js_prefix(text, total - kInlineTailChars).size());
     return {head + "\n" + std::string(gm::marker::kCutHere) + "\n" + tail, gm::utf16_length(head)};
 }
@@ -3805,20 +3753,14 @@ Value bounded_output(Value result, const Value& args, const fs::path& run_dir, c
     const Value* existing = result.find("outputPath");
     if (existing != nullptr && existing->is_string()) path = existing->as_string();
     else path = store_artifact(text, run_dir, name).path;
-    const std::string command = [&] {
-        const Value* value = args.find("command");
-        return value != nullptr && value->is_string() ? value->as_string() : std::string();
-    }();
     const std::string safe = gm::marker::escape_content(text);
-    const ShownPart part = shown_part(safe, command, name);
+    const ShownPart part = shown_part(safe);
     const std::size_t shown = gm::utf16_length(part.body);
     const std::size_t safe_total = gm::utf16_length(safe);
     const std::size_t omitted = safe_total > shown ? safe_total - shown : 0;
-    const bool dump = name == "run_shell" && std::regex_search(command, kDumpCommand);
-    const std::string range = dump ? "[gm: the same run_shell with full: true returns the whole output in one reply]\n" : "";
     const std::string cut = gm::marker::cut_line(omitted, path);
     const std::string body = part.body;
-    result.set("output", cut + "\n" + range + body);
+    result.set("output", cut + "\n" + body);
     result.set("truncated", true);
     result.set("complete", false);
     result.set("outputPath", path);
@@ -3831,48 +3773,9 @@ Value bounded_output(Value result, const Value& args, const fs::path& run_dir, c
     return result;
 }
 
-struct FileStamp {
-    std::uintmax_t size;
-    fs::file_time_type mtime;
-};
-
-std::optional<fs::path> read_target(const Value& args, const fs::path& workspace) {
-    const Value* path = args.find("path");
-    if (path == nullptr || !path->is_string() || path->as_string().starts_with("skill://")) return std::nullopt;
-    const fs::path given(path->as_string());
-    return given.is_absolute() ? given : workspace / given;
-}
-
-std::optional<FileStamp> file_stamp(const fs::path& target) {
-    std::error_code ec;
-    if (!fs::is_regular_file(target, ec)) return std::nullopt;
-    const auto size = fs::file_size(target, ec);
-    if (ec) return std::nullopt;
-    const auto mtime = fs::last_write_time(target, ec);
-    if (ec) return std::nullopt;
-    return FileStamp{size, mtime};
-}
-
-Value body_call(VerbTable& verbs, const std::string& name, const Value& args, Server::State::Session& owner, int step, std::optional<std::uint64_t> action, const std::function<bool()>& quiet, const fs::path& workspace) {
-    const std::string key = name + json::dump(args);
-    const std::optional<FileStamp> stamp = kRepeatableVerbs.contains(name) && read_target(args, workspace) ? file_stamp(*read_target(args, workspace)) : std::nullopt;
-    if (stamp && !flag_set(args, "fresh") && quiet()) {
-        std::lock_guard guard(owner.marks_lock);
-        const auto found = owner.read_marks.find(key);
-        if (found != owner.read_marks.end() && found->second.size == stamp->size && found->second.mtime == stamp->mtime) {
-            Value reply = object().set("ok", true).set("step", static_cast<double>(found->second.step));
-            if (found->second.action) reply.set("action", static_cast<double>(*found->second.action));
-            return reply.set("output", gm::marker::pointer_line(found->second.step)).set("pointer", true).set("complete", false);
-        }
-    }
-    const bool before_quiet = quiet();
+Value body_call(VerbTable& verbs, const std::string& name, const Value& args, Server::State::Session& owner) {
     Value result = verbs.call(name, args);
     if (kBoundedVerbs.contains(name)) result = bounded_output(std::move(result), args, owner.run_dir, name);
-    std::lock_guard guard(owner.marks_lock);
-    if (stamp && is_ok(result) && before_quiet && quiet()) {
-        if (owner.read_marks.size() >= kReadMarkLimit && !owner.read_marks.contains(key)) owner.read_marks.clear();
-        owner.read_marks[key] = {step, action, stamp->size, stamp->mtime};
-    }
     return result;
 }
 
@@ -3932,7 +3835,7 @@ public:
             } else if (name == "task_set") {
                 result = state_.task_set_from_body(args);
             } else {
-                result = body_call(state_.verbs, name, args, owner, job_->step, action, [&] { return !state_.shell_jobs_open(); }, state_.options.workspace);
+                result = body_call(state_.verbs, name, args, owner);
                 if (name == "job_start" && is_ok(result)) {
                     std::lock_guard job_guard(job_->lock);
                     job_->started_jobs.push_back(Server::State::string_of(args, "job"));

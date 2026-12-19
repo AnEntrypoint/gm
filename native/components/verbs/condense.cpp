@@ -92,7 +92,7 @@ std::optional<Condensed> condense_output(const std::string& text) {
     std::string output;
     for (const std::string& line : shown) { output += line; output.push_back('\n'); }
     const std::size_t dropped = raw.size() > head_end + signals + (unique.size() - tail_start) ? raw.size() - head_end - signals - (unique.size() - tail_start) : 0;
-    output += "\n[gm: kept " + std::to_string(head_end + signals + (unique.size() - tail_start)) + " of " + std::to_string(unique.size()) + " lines; dropped " + std::to_string(dropped) + "; " + std::to_string(original) + " chars; use raw:true or the job log for the full output]";
+    output += "\n[gm: kept " + std::to_string(head_end + signals + (unique.size() - tail_start)) + " of " + std::to_string(unique.size()) + " lines; dropped " + std::to_string(dropped) + "; " + std::to_string(original) + " chars; raw:true or full:true returns the whole text, and outputPath holds all of it]";
     return Condensed{output, original, output.size(), dropped};
 }
 
