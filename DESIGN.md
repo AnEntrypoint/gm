@@ -763,10 +763,17 @@ Witness, ctest -R gm_mcp_test -V: "9: bounded event: seq=7 next_contextChars=925
 
 ## Body reads and run_shell cuts (2026-12-19)
 
-- read_file no longer answers an identical repeat read with a `<<<gm-pointer>>>` line. body_call emitted it when the same call repeated on an unchanged file while no shell job was open, and a body that used the reply as file text got the marker instead of the content. The pointer, the per-connection read marks and the write refusal for pointer text are removed; the `fresh` argument is still accepted and has no effect.
+- read_file no longer answers an identical repeat read with a `<<<gm-pointer>>>` line. body_call emitted it when the same call repeated on an unchanged file while no shell job was open, and a body that used the reply as file text got the marker instead of the content. Body reads keep returning the content; the pointer is back only in the model-facing run_code reply (the next section).
 - run_shell replies are no longer cut at 12000 characters by the server (kBoundedVerbs is read_file only). `raw: true` and `full: true` both return the whole text inline up to 1048576 characters; a longer text is cut there with a cut line, and outputPath holds all of it. Before this, full: true was ignored by the verb: it condensed and cut at 20000 characters anyway, while the cut line promised full=true.
 - The default still condenses output over 200 lines or 16384 characters, and its outputPath holds the whole text (read_file pages it with unit chars). Captured output stops at 16777216 characters; a stopped reply sets truncated true and complete false.
 - Witness: gm-tool check <binary> check-run-shell-cut-first-line check-cut-marker check-read-after-write parity-contract.
+
+## Model-facing read pointer (2026-12-19)
+
+- A run_code reply may show <<<gm-pointer step=N fresh=true>>> in place of a string value that is exactly the content of a read_file which an earlier run_code reply on the same connection already showed at step N. Bodies never see the pointer: every body read returns the content.
+- Marks are keyed by read_file name and args and hold the file size and mtime at the read. A pointer is used only while the size and mtime still match, and no shell job is open at the read or at the reply. A mark is recorded only when the content reaches a reply; fresh: true always shows the content in its reply.
+- Server::State::model_reply (server.cpp) rewrites the value of a foreground run_code reply; background run values are not rewritten. marker::has_pointer refuses write_file and edit_file text that is a pointer.
+- Witness: gm-tool check <binary> check-read-pointer-reply check-read-after-write check-cut-marker.
 
 ## Redact every *.env name (2026-11-05)
 
