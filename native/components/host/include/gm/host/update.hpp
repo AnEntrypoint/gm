@@ -99,7 +99,31 @@ bool write_update_state(const std::filesystem::path& install_dir, const UpdateSt
 bool checked_recently(const UpdateState& state, std::int64_t now_ms, std::chrono::minutes interval);
 std::chrono::milliseconds next_check_delay(const UpdatePolicy& policy);
 std::optional<std::string> etag_from_headers(std::string_view headers);
-bool acquire_update_lock(const std::filesystem::path& install_dir);
+class UpdateLock {
+public:
+    UpdateLock() = default;
+    explicit UpdateLock(std::intptr_t handle) : handle_(handle) {}
+    UpdateLock(UpdateLock&& other) noexcept : handle_(other.handle_) { other.handle_ = kNone; }
+    UpdateLock& operator=(UpdateLock&& other) noexcept {
+        if (this != &other) {
+            release();
+            handle_ = other.handle_;
+            other.handle_ = kNone;
+        }
+        return *this;
+    }
+    UpdateLock(const UpdateLock&) = delete;
+    UpdateLock& operator=(const UpdateLock&) = delete;
+    ~UpdateLock() { release(); }
+    bool valid() const { return handle_ != kNone; }
+
+private:
+    static constexpr std::intptr_t kNone = -1;
+    void release();
+    std::intptr_t handle_ = kNone;
+};
+
+std::optional<UpdateLock> acquire_update_lock(const std::filesystem::path& install_dir);
 std::optional<std::string> install_staged(const std::filesystem::path& staged_root,
                                           const std::filesystem::path& install_dir,
                                           const std::function<bool(std::string_view)>& allow = {});
