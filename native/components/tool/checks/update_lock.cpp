@@ -94,9 +94,37 @@ CheckResult check_update_lock(const std::string& binary) {
     if (freed.out.find("another update is running") != std::string::npos)
         result.failures.push_back("the updater stayed refused after the holder died: the lock was not released with the process: " + freed.out.substr(0, 200));
 
+    std::string namespace_result;
+    const fs::path nested_ready = scratch / "nested-ready";
+    const auto nested = proc::Child::spawn({"unshare", "--user", "--map-root-user", "--pid", "--fork", "--mount-proc", "/bin/sh", "-c", "exec 9>>\"$1\"; flock -n 9 || exit 3; : > \"$2\"; exec sleep 600", "sh", lock.string(), nested_ready.string()});
+    if (!nested) {
+        namespace_result = "a second pid namespace could not be started: " + nested.error();
+    } else if (!wait_for_file(nested_ready, std::chrono::seconds(10))) {
+        const std::optional<int> exited = (*nested)->wait_for(std::chrono::milliseconds(0));
+        namespace_result = exited ? "unshare could not create a second pid namespace here (exit " + std::to_string(*exited) + ")" : "a second pid namespace holder did not take the flock within 10 s";
+        (*nested)->kill();
+        (*nested)->wait_for(std::chrono::seconds(5));
+    } else {
+        const auto refused_across_ns = proc::run(update, repo, {}, kRunLimitMs);
+        if (refused_across_ns.out.find("another update is running") == std::string::npos)
+            result.failures.push_back("an updater refused by a flock holder in a second pid namespace was not refused as busy: " + support::failure_text(refused_across_ns));
+        const std::string self_pid = std::to_string((*nested)->pid());
+        const auto children = proc::run({"cat", "/proc/" + self_pid + "/task/" + self_pid + "/children"}, scratch, {}, 10000);
+        std::istringstream kids(children.out);
+        long init = 0;
+        kids >> init;
+        if (init > 0) proc::run({"kill", "-KILL", std::to_string(init)}, scratch, {}, 10000);
+        (*nested)->wait_for(std::chrono::seconds(5));
+        const auto freed_across_ns = proc::run(update, repo, {}, kRunLimitMs);
+        if (freed_across_ns.out.find("another update is running") != std::string::npos)
+            result.failures.push_back("an updater stayed refused after the holder in the second pid namespace was killed: " + freed_across_ns.out.substr(0, 200));
+        namespace_result = "a holder in a second pid namespace refused the host updater and released it when killed";
+    }
+
     fs::remove_all(scratch, ec);
     if (result.failures.empty()) {
-        result.summary = "an update lock held by a live process is respected whatever pid the lock file names (a stale pid 999999 was written), and is released when that process dies";
+        const std::string flock_part = "an update lock held by a live process is respected whatever pid the lock file names (a stale pid 999999 was written), and is released when that process dies";
+        result.summary = namespace_result.rfind("a holder in a second", 0) == 0 ? flock_part + "; and a holder in a second pid namespace (unshare) refuses the host updater and releases it when killed" : "skipped (" + flock_part + "; the second pid namespace did not run: " + namespace_result + ")";
     }
     return result;
 #endif
