@@ -34,6 +34,8 @@
 #include <windows.h>
 #else
 #include <signal.h>
+#include <fcntl.h>
+#include <sys/file.h>
 #include <sys/types.h>
 #include <unistd.h>
 #endif
@@ -53,7 +55,7 @@ constexpr std::string_view kPreviousName = ".gmnew-previous";
 constexpr std::string_view kCurrentName = "current";
 constexpr std::string_view kStateName = ".gmnew-update.json";
 constexpr std::string_view kLockName = ".gmnew-update.lock";
-constexpr std::string_view kOwnerName = "owner";
+constexpr std::string_view kLockFileName = ".gmnew-update.flock";
 constexpr std::chrono::minutes kLockStale{30};
 constexpr std::string_view kEtagHeader = "etag:";
 constexpr std::string_view kSharedDirectories[] = {"leaves", "skills", "defaults"};
@@ -577,36 +579,51 @@ long current_process_id() {
 }
 
 void record_lock_owner(const fs::path& lock) {
-    std::ofstream(lock / kOwnerName) << current_process_id() << '\n';
+    std::ofstream(lock) << current_process_id() << '\n';
 }
 
-bool lock_owner_is_gone(const fs::path& lock) {
-    long pid = 0;
-    if (!(std::ifstream(lock / kOwnerName) >> pid) || pid <= 0) return false;
+void UpdateLock::release() {
+    if (handle_ == kNone) return;
 #if defined(_WIN32)
-    const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(pid));
-    if (process == nullptr) return GetLastError() == ERROR_INVALID_PARAMETER;
-    DWORD code = 0;
-    const bool gone = GetExitCodeProcess(process, &code) && code != STILL_ACTIVE;
-    CloseHandle(process);
-    return gone;
+    CloseHandle(reinterpret_cast<HANDLE>(handle_));
 #else
-    return ::kill(static_cast<pid_t>(pid), 0) == -1 && errno == ESRCH;
+    ::close(static_cast<int>(handle_));
+#endif
+    handle_ = kNone;
+}
+
+namespace {
+
+UpdateLock lock_file_exclusive(const fs::path& file) {
+#if defined(_WIN32)
+    HANDLE handle = CreateFileW(file.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) return UpdateLock{};
+    return UpdateLock{reinterpret_cast<std::intptr_t>(handle)};
+#else
+    const int fd = ::open(file.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+    if (fd < 0) return UpdateLock{};
+    if (::flock(fd, LOCK_EX | LOCK_NB) != 0) {
+        ::close(fd);
+        return UpdateLock{};
+    }
+    return UpdateLock{static_cast<std::intptr_t>(fd)};
 #endif
 }
 
-bool acquire_update_lock(const fs::path& install_dir) {
+}
+
+std::optional<UpdateLock> acquire_update_lock(const fs::path& install_dir) {
     const fs::path lock = install_dir / kLockName;
     std::error_code ec;
-    if (!fs::create_directory(lock, ec)) {
+    if (fs::is_directory(lock, ec)) {
         const fs::file_time_type modified = fs::last_write_time(lock, ec);
-        const bool aged_out = !ec && fs::file_time_type::clock::now() - modified >= kLockStale;
-        if (!aged_out && !lock_owner_is_gone(lock)) return false;
+        if (ec || fs::file_time_type::clock::now() - modified < kLockStale) return std::nullopt;
         fs::remove_all(lock, ec);
-        if (ec || !fs::create_directory(lock, ec)) return false;
     }
-    record_lock_owner(lock);
-    return true;
+    UpdateLock held = lock_file_exclusive(install_dir / kLockFileName);
+    if (!held.valid()) return std::nullopt;
+    record_lock_owner(install_dir / kLockFileName);
+    return held;
 }
 
 UpdatePolicy policy_from_environment(const fs::path& install_dir) {
@@ -865,9 +882,8 @@ UpdateResult update_once(const UpdatePolicy& policy, UpdateResult result) {
     result.manifest = state.manifest;
     if (!policy.force && !state.manifest.empty() && checked_recently(state, now_ms(), policy.interval))
         return current_build(std::move(result), policy, "already current");
-    if (!acquire_update_lock(base))
-        return current_build(std::move(result), policy, "another update is running");
-    const ScopedRemoval unlock(base / kLockName);
+    const std::optional<UpdateLock> update_lock = acquire_update_lock(base);
+    if (!update_lock) return current_build(std::move(result), policy, "another update is running");
     const ScopedRemoval cleanup(staging);
 
     state = read_update_state(policy.install_dir);
