@@ -734,7 +734,8 @@ std::optional<std::string> switch_version(const fs::path& staged_root, const fs:
     if (auto error = verify_installed(staged_root)) return "the new version " + version + " was not installed: " + *error;
     const fs::path versions = root / "versions";
     const fs::path target = versions / version;
-    const fs::path incoming = versions / (version + ".incoming");
+    const std::string staged_name = version + ".incoming";
+    const fs::path incoming = versions / staged_name;
     const fs::path current = root / kCurrentName;
     std::error_code ec;
     fs::create_directories(versions, ec);
@@ -758,24 +759,35 @@ std::optional<std::string> switch_version(const fs::path& staged_root, const fs:
         discard();
         return "the new version " + version + " failed its check: " + *error;
     }
+
+    std::string previous = linked_version(root);
+    std::string landed = version;
     if (fs::exists(target, ec) && !verify_installed(target)) {
         discard();
-    } else {
-        if (fs::exists(target, ec)) {
-            if (linked_version(root) == version) {
-                if (const auto alternative = complete_alternative(root, version)) {
-                    if (auto error = repoint_current(root, *alternative)) {
-                        discard();
-                        return error;
-                    }
+    } else if (fs::exists(target, ec)) {
+        if (previous == version) {
+            if (const auto alternative = complete_alternative(root, version)) {
+                if (auto error = repoint_current(root, *alternative)) {
+                    discard();
+                    return error;
                 }
-            }
-            fs::rename(target, versions / (version + ".retired-" + std::to_string(now_ms())), ec);
-            if (ec) {
-                discard();
-                return "cannot retire " + target.string() + ": " + ec.message();
+                previous = *alternative;
+            } else {
+                if (auto error = repoint_current(root, staged_name)) {
+                    discard();
+                    return error;
+                }
+                landed = staged_name;
+                previous.clear();
             }
         }
+        fs::rename(target, versions / (version + ".retired-" + std::to_string(now_ms())), ec);
+        if (ec) {
+            if (landed == version) discard();
+            return "cannot retire " + target.string() + ": " + ec.message();
+        }
+    }
+    if (landed == version && !fs::exists(target, ec)) {
         fs::rename(incoming, target, ec);
         if (ec) {
             discard();
@@ -783,21 +795,20 @@ std::optional<std::string> switch_version(const fs::path& staged_root, const fs:
         }
     }
 
-    std::string previous = linked_version(root);
-    if (previous.empty() && fs::is_directory(current, ec)) {
+    if (previous.empty() && fs::is_directory(current, ec) && !fs::is_symlink(current, ec)) {
         previous = read_update_state(current).version;
         if (previous.empty()) previous = "legacy-" + std::to_string(now_ms());
         fs::rename(current, versions / previous, ec);
         if (ec) return "cannot move the install into " + (versions / previous).string() + ": " + ec.message();
     }
-    if (!previous.empty() && previous != version) {
+    if (!previous.empty() && previous != landed) {
         const fs::path link = root / ("previous-" + previous);
         fs::remove(link, ec);
         fs::create_directory_symlink(fs::path("versions") / previous, link, ec);
         if (ec) return "cannot link " + link.string() + ": " + ec.message();
     }
-    if (auto error = repoint_current(root, version)) return error;
-    const PruneResult result = prune_versions(root, version, previous);
+    if (auto error = repoint_current(root, landed)) return error;
+    const PruneResult result = prune_versions(root, landed, previous);
     if (pruned != nullptr) *pruned = result;
     return std::nullopt;
 }

@@ -64,7 +64,7 @@ CheckResult check_install_switch_atomic(const std::string& binary) {
             std::error_code watch_ec;
             if (!fs::exists(probe, watch_ec)) missing.fetch_add(1);
             polls.fetch_add(1);
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            std::this_thread::yield();
         }
     });
     const auto again = proc::run(install, repo, {}, kRunLimitMs);
@@ -81,10 +81,23 @@ CheckResult check_install_switch_atomic(const std::string& binary) {
         result.failures.push_back("no installed version with a gm binary");
     } else {
         fs::remove(target / "gm", ec);
+        std::atomic<bool> repairing{true};
+        std::atomic<long> gone{0};
+        std::atomic<long> seen{0};
+        std::thread repair_watch([&] {
+            while (repairing.load()) {
+                std::error_code watch_ec;
+                if (!fs::is_directory(root / "current", watch_ec)) gone.fetch_add(1);
+                seen.fetch_add(1);
+                std::this_thread::yield();
+            }
+        });
         const auto repaired = proc::run(install, repo, {}, kRunLimitMs);
+        repairing.store(false);
+        repair_watch.join();
         if (!repaired.started || repaired.exit_code != 0) result.failures.push_back("the install over a broken version failed: " + support::failure_text(repaired));
+        if (gone.load() != 0) result.failures.push_back("current reached no version directory " + std::to_string(gone.load()) + " time(s) of " + std::to_string(seen.load()) + " polls while a broken version was replaced by the only version");
         if (!fs::exists(probe, ec)) result.failures.push_back("after the install over a broken version current does not reach gm");
-        if (!fs::is_regular_file(target / "gm", ec)) result.failures.push_back("the broken version was not replaced by a complete one");
     }
     fs::remove_all(scratch, ec);
     if (result.failures.empty()) {
