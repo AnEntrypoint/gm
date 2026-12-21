@@ -88,6 +88,8 @@ CheckResult check_install_build_id(const std::string& binary) {
     if (bytes_of(current / "gm-core") != bytes_of(second_host / "gm-core")) result.failures.push_back("the install kept the first build's gm-core after a second build with the same stamp");
     if (two.out.find("the build is unchanged") != std::string::npos) result.failures.push_back("the second install reported the build unchanged: " + two.out.substr(0, 200));
     if (fs::read_symlink(current).string() != first_link) result.failures.push_back("the install moved current away from " + first_link);
+    std::error_code reach_ec;
+    if (!fs::is_regular_file(current / "gm", reach_ec)) result.failures.push_back("current does not reach a complete gm after the replacement");
     const double wall = std::chrono::duration<double>(Clock::now() - started).count();
     if (result.failures.empty()) result.summary = "a second build with the same stamp and different binaries replaced the install (" + first_link + ", wall " + std::to_string(wall) + " s)";
     return result;

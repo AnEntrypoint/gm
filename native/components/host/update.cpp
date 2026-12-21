@@ -7,7 +7,9 @@
 #include <cerrno>
 #include <charconv>
 #include <chrono>
+#include <array>
 #include <condition_variable>
+#include <cstring>
 #include <cstdlib>
 #include <exception>
 #include <fstream>
@@ -703,6 +705,27 @@ std::optional<std::string> verify_installed(const fs::path& dir) {
     return std::nullopt;
 }
 
+bool same_bytes(const fs::path& left, const fs::path& right) {
+    std::error_code ec;
+    if (!fs::is_regular_file(left, ec) || !fs::is_regular_file(right, ec)) return false;
+    if (fs::file_size(left, ec) != fs::file_size(right, ec)) return false;
+    std::ifstream first(left, std::ios::binary);
+    std::ifstream second(right, std::ios::binary);
+    std::array<char, 65536> one{};
+    std::array<char, 65536> two{};
+    for (;;) {
+        first.read(one.data(), static_cast<std::streamsize>(one.size()));
+        second.read(two.data(), static_cast<std::streamsize>(two.size()));
+        if (first.gcount() != second.gcount()) return false;
+        if (std::memcmp(one.data(), two.data(), static_cast<std::size_t>(first.gcount())) != 0) return false;
+        if (first.eof() || second.eof()) return first.eof() && second.eof();
+    }
+}
+
+bool same_build_tree(const fs::path& left, const fs::path& right) {
+    return same_bytes(left / executable_name(), right / executable_name()) && same_bytes(left / core_executable_name(), right / core_executable_name());
+}
+
 std::optional<std::string> repoint_current(const fs::path& root, const std::string& name) {
     const fs::path current = root / kCurrentName;
     const fs::path next = root / (std::string(kCurrentName) + ".next");
@@ -762,9 +785,12 @@ std::optional<std::string> switch_version(const fs::path& staged_root, const fs:
 
     std::string previous = linked_version(root);
     std::string landed = version;
-    if (fs::exists(target, ec) && !verify_installed(target)) {
+    const bool target_present = fs::exists(target, ec);
+    const bool identical = target_present && !verify_installed(target) && same_build_tree(incoming, target);
+    if (identical) {
         discard();
-    } else if (fs::exists(target, ec)) {
+    } else if (target_present) {
+        const std::string retired = version + ".retired-" + std::to_string(now_ms());
         if (previous == version) {
             if (const auto alternative = complete_alternative(root, version)) {
                 if (auto error = repoint_current(root, *alternative)) {
@@ -777,14 +803,16 @@ std::optional<std::string> switch_version(const fs::path& staged_root, const fs:
                     discard();
                     return error;
                 }
-                landed = staged_name;
                 previous.clear();
             }
         }
-        fs::rename(target, versions / (version + ".retired-" + std::to_string(now_ms())), ec);
+        fs::rename(target, versions / retired, ec);
         if (ec) {
-            if (landed == version) discard();
+            discard();
             return "cannot retire " + target.string() + ": " + ec.message();
+        }
+        if (previous.empty()) {
+            if (auto error = repoint_current(root, retired)) return error;
         }
     }
     if (landed == version && !fs::exists(target, ec)) {
