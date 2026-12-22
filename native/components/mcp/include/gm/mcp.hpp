@@ -31,6 +31,7 @@ struct ServerOptions {
     std::optional<int> max_steps;
     std::optional<int> max_inflight;
     bool supervised = false;
+    bool child = false;
     bool protocol_2026_07_28 = false;
     std::string connection;
     std::string restart_reason = "resumed an open run without a restart reason";

@@ -184,6 +184,7 @@ int run_worker(const HostArgs& args) {
     options.monitor_ms = (*monitor_ms).transform([](int ms) { return static_cast<std::uint64_t>(ms); });
     options.run_dir = *run_dir;
     options.supervised = args.flag("--supervised") == "yes";
+    options.child = args.flag("--child") == "yes";
     auto protocol = switch_flag(args, "--protocol-2026-07-28");
     if (!protocol) return fail(protocol.error());
     options.protocol_2026_07_28 = *protocol;
