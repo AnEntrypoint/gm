@@ -15,6 +15,18 @@ constexpr const char* kAbandonedCopy = "pending.1700000000000-deadbeef-214748364
 constexpr const char* kAbandonedRecord = "{\"id\":1,\"kind\":\"job\",\"job\":\"abandoned\",\"state\":\"exited\",\"exitCode\":0}\n";
 constexpr const char* kQueuedRecord = "{\"id\":2,\"kind\":\"job\",\"job\":\"queued\",\"state\":\"exited\",\"exitCode\":0}\n";
 
+std::string connection_of(const fs::path& run_dir) {
+    std::string id = support::read_text(run_dir / "owner");
+    while (!id.empty() && (id.back() == '\n' || id.back() == '\r' || id.back() == ' ')) id.pop_back();
+    return id;
+}
+
+Session child_worker(const std::string& binary, const fs::path& workspace, const fs::path& sandbox, const fs::path& run_dir, const std::string& owner_id) {
+    return Session(std::vector<std::string>{binary, "worker", "--workspace", workspace.string(), "--run-dir", run_dir.string(),
+                                            "--supervised", "yes", "--child", "yes", "--owner", owner_id},
+                   workspace, sandbox, 300000);
+}
+
 fs::path run_directory_of(const fs::path& sandbox) {
     std::error_code ec;
     for (fs::recursive_directory_iterator at(sandbox, ec), end; !ec && at != end; at.increment(ec)) {
@@ -50,13 +62,20 @@ CheckResult check_child_pending(const std::string& binary) {
                 if (!support::flag(owner_before, "pendingEvents", true)) {
                     result.failures.push_back("precondition: the owner's run_code reply does not carry pendingEvents while a queued record and an abandoned copy wait");
                 }
-                const json::Value child_open = tool_json(session, "next_context", json::Object{{"child", true}});
-                if (!support::flag(child_open, "ok", true) || support::text_of(child_open, "role") != "child") {
-                    result.failures.push_back("the child next_context did not open a child read: " + json::dump(child_open).substr(0, 300));
-                }
-                const json::Value child_run = tool_json(session, "run_code", json::Object{{"body", "return 2;"}});
-                if (support::flag(child_run, "pendingEvents", true)) {
-                    result.failures.push_back("after the child's next_context, a child run_code reply still carries pendingEvents: true (the child cannot clear the queued record or the abandoned copy)");
+                Session child = child_worker(binary, sandbox / "ws", sandbox, run_dir, connection_of(run_dir));
+                if (!child.started()) {
+                    result.failures.push_back("the child gm worker did not start on run " + run_dir.filename().string());
+                } else {
+                    support::initialize_session(child, "check-child-pending-child");
+                    child.rpc("resources/read", json::Object{{"uri", "skill://gm/SKILL.md"}});
+                    const json::Value child_open = tool_json(child, "next_context", json::Object{{"child", true}});
+                    if (!support::flag(child_open, "ok", true) || support::text_of(child_open, "role") != "child") {
+                        result.failures.push_back("the child next_context did not open a child read: " + json::dump(child_open).substr(0, 300));
+                    }
+                    const json::Value child_run = tool_json(child, "run_code", json::Object{{"body", "return 2;"}});
+                    if (support::flag(child_run, "pendingEvents", true)) {
+                        result.failures.push_back("after the child's next_context, a child run_code reply still carries pendingEvents: true (the child cannot clear the queued record or the abandoned copy)");
+                    }
                 }
                 tool_json(session, "next_context", json::Object{});
                 const json::Value owner_after = tool_json(session, "run_code", json::Object{{"body", "return 3;"}});
