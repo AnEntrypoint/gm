@@ -13,6 +13,7 @@ namespace {
 struct Reply {
     std::size_t length = 0;
     std::string first;
+    std::string last;
     bool truncated = false;
     bool compressed = false;
     std::string path;
@@ -25,13 +26,21 @@ std::size_t seq_chars(std::size_t last) {
     return total;
 }
 
+bool ends_with_cut_line(const std::string& tail) {
+    const std::string trimmed = tail.substr(0, tail.find_last_not_of('\n') + 1);
+    const std::size_t newline = trimmed.find_last_of('\n');
+    const std::string line = newline == std::string::npos ? trimmed : trimmed.substr(newline + 1);
+    return line.starts_with("<<<gm-cut omitted=") && line.ends_with(" full=true>>>");
+}
+
 Reply run_shell_body(Session& session, const std::string& command, const std::string& options) {
     Reply reply;
     const std::string body = "const s = await gm.run_shell({ command: \"" + command + "\"" + options +
-                             " }); const text = String(s.output ?? ''); return { length: text.length, first: text.slice(0, 400), truncated: s.truncated === true, compressed: s.compressed === true, outputPath: s.outputPath ?? null };";
+                             " }); const text = String(s.output ?? ''); return { length: text.length, first: text.slice(0, 400), last: text.slice(-400), truncated: s.truncated === true, compressed: s.compressed === true, outputPath: s.outputPath ?? null };";
     const json::Value answer = output_value(tool_json(session, "run_code", json::Object{{"body", body}}));
     if (const json::Value* value = answer.find("length"); value != nullptr && value->is_number()) reply.length = static_cast<std::size_t>(value->as_number());
     if (const json::Value* value = answer.find("first"); value != nullptr && value->is_string()) reply.first = value->as_string();
+    if (const json::Value* value = answer.find("last"); value != nullptr && value->is_string()) reply.last = value->as_string();
     if (const json::Value* value = answer.find("truncated"); value != nullptr && value->is_bool()) reply.truncated = value->as_bool();
     if (const json::Value* value = answer.find("compressed"); value != nullptr && value->is_bool()) reply.compressed = value->as_bool();
     if (const json::Value* value = answer.find("outputPath"); value != nullptr && value->is_string()) reply.path = value->as_string();
@@ -91,14 +100,14 @@ CheckResult check_run_shell_cut_first_line(const std::string& binary) {
     expect_whole(result, "full", full, seq_chars(3000));
     if (!condensed.compressed) result.failures.push_back("condensed: a 3000-line reply without raw is not condensed");
     if (condensed.length >= seq_chars(3000)) result.failures.push_back("condensed: the condensed view is not shorter than the output");
-    if (condensed.first.rfind("<<<gm-cut omitted=", 0) != 0) result.failures.push_back("condensed: the reply does not begin with its cut line");
+    if (!ends_with_cut_line(condensed.last)) result.failures.push_back("condensed: the reply does not end with its cut line");
     expect_kept_file(result, "condensed", condensed, seq_chars(3000));
     if (!huge.truncated) result.failures.push_back("huge: a raw reply over 1048576 characters is not marked truncated");
-    if (huge.first.rfind("<<<gm-cut omitted=", 0) != 0) result.failures.push_back("huge: the reply does not begin with its cut line");
+    if (!ends_with_cut_line(huge.last)) result.failures.push_back("huge: the reply does not end with its cut line");
     if (huge.length < 1048576 || huge.length > 1048576 + 400) result.failures.push_back("huge: the inline part is " + std::to_string(huge.length) + " characters, expected the first 1048576");
-    if (!huge.path.empty() && huge.first.find("outputPath=" + huge.path + " ") == std::string::npos) result.failures.push_back("huge: the cut line does not carry the complete outputPath");
+    if (!huge.path.empty() && huge.last.find("outputPath=" + huge.path + " ") == std::string::npos) result.failures.push_back("huge: the cut line does not carry the complete outputPath");
     expect_kept_file(result, "huge", huge, seq_chars(300000));
-    result.summary = "run_shell returns the whole text for small, raw and full replies, condenses a long reply by default with outputPath holding all of it, and cuts a raw reply over 1048576 characters with a cut line that names outputPath";
+    result.summary = "run_shell returns the whole text for small, raw and full replies, condenses a long reply by default with outputPath holding all of it, and cuts a raw reply over 1048576 characters with a cut line at its end that names outputPath";
     return result;
 }
 

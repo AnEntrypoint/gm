@@ -49,13 +49,15 @@ CheckResult check_run_code_reply_bound(const std::string& binary) {
     std::filesystem::remove_all(sandbox, ec);
     if (!started) return result;
 
-    const std::string inline_text = support::text_of(returned, "output");
+    const std::string inline_with_marker = support::text_of(returned, "output");
+    const std::size_t marker_at = inline_with_marker.rfind("\n<<<gm-cut");
+    const std::string inline_text = marker_at == std::string::npos ? inline_with_marker : inline_with_marker.substr(0, marker_at);
     const json::Value* truncated = returned.find("truncated");
     if (truncated == nullptr || !truncated->is_bool() || !truncated->as_bool()) {
         result.failures.push_back("file body: a 30000-character reply is not marked truncated");
     }
-    if (inline_text.size() > kInlineBound) {
-        result.failures.push_back("file body: the reply holds " + std::to_string(inline_text.size()) + " characters of the file inline, expected at most " + std::to_string(kInlineBound));
+    if (inline_with_marker.size() > kInlineBound) {
+        result.failures.push_back("file body: the reply holds " + std::to_string(inline_with_marker.size()) + " characters of the file inline, expected at most " + std::to_string(kInlineBound));
     }
     if (file_text.compare(0, inline_text.size(), inline_text) != 0) {
         result.failures.push_back("file body: the inline text is not the start of the file");

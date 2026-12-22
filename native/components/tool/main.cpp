@@ -96,11 +96,14 @@ constexpr int kDefaultCheckDeadlineSeconds = 240;
 
 constexpr int kLoadWaitDeadlineSeconds = 1500;
 
+constexpr int kPlaywriterPlatformDeadlineSeconds = 1200;
+
 int check_deadline_seconds(const std::string& name) {
     const char* given = std::getenv("GM_CHECK_DEADLINE_S");
     const int seconds = given == nullptr ? 0 : std::atoi(given);
     if (seconds > 0) return seconds;
     if (name == "check-idle-cpu" || name == "check-worker-growth") return kLoadWaitDeadlineSeconds;
+    if (name == "check-playwriter-platform") return kPlaywriterPlatformDeadlineSeconds;
     return kDefaultCheckDeadlineSeconds;
 }
 

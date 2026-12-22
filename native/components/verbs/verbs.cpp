@@ -70,7 +70,7 @@ json::Value cut_shell_output(json::Value reply, const std::string& text, const s
     const std::size_t total = utf16_length(clean);
     const std::size_t shown = utf16_length(page);
     const std::string path = artifact.find("outputPath")->as_string();
-    reply.set("output", gm::marker::cut_line(total - shown, path) + "\n" + page);
+    reply.set("output", page + "\n" + gm::marker::cut_line(total - shown, path));
     reply.set("truncated", true);
     reply.set("outputPath", path);
     reply.set("totalChars", static_cast<double>(total));
@@ -844,7 +844,7 @@ struct CoreVerbs::Impl {
             const std::string where = artifact.find("outputPath")->as_string();
             const std::size_t kept = condensed->output.size();
             const std::size_t omitted = condensed->original_chars > kept ? condensed->original_chars - kept : 0;
-            shown.set("output", gm::marker::cut_line(omitted, where) + "\n" + gm::marker::escape_content(condensed->output));
+            shown.set("output", gm::marker::escape_content(condensed->output) + "\n" + gm::marker::cut_line(omitted, where));
             shown.set("compressed", true);
             shown.set("originalChars", json::Value(static_cast<double>(condensed->original_chars)));
             shown.set("keptChars", json::Value(static_cast<double>(condensed->output.size())));

@@ -1,6 +1,7 @@
 #include "gm/tool.hpp"
 #include "support.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <csignal>
 #include <cstdlib>
@@ -9,6 +10,7 @@
 #include <fstream>
 #include <system_error>
 #include <thread>
+#include <vector>
 
 namespace gm::tool {
 namespace {
@@ -16,9 +18,11 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr int kWarm = 600;
-constexpr int kCalls = 150;
-constexpr std::uint64_t kWatchdogMs = 900000;
-constexpr double kLimitBytesPerCall = 64.0;
+constexpr int kPoints = 12;
+constexpr int kCallsPerPoint = 300;
+constexpr int kProbesPerPoint = 5;
+constexpr std::uint64_t kWatchdogMs = 1800000;
+constexpr double kLimitBytesPerCall = 16.0;
 constexpr const char* kHeapMarker = "asan-heap live ";
 constexpr int kProbePollMs = 50;
 constexpr int kProbeWaitMs = 10000;
@@ -48,6 +52,37 @@ long long live_bytes(const Session& session, long long pid) {
 }
 #endif
 
+long long median_live_bytes(const Session& session, long long pid) {
+    std::vector<long long> probes;
+    for (int i = 0; i < kProbesPerPoint; ++i) {
+        const long long bytes = live_bytes(session, pid);
+        if (bytes < 0) return -1;
+        probes.push_back(bytes);
+    }
+    std::sort(probes.begin(), probes.end());
+    return probes[probes.size() / 2];
+}
+
+double slope_per_call(const std::vector<long long>& samples) {
+    const double n = static_cast<double>(samples.size());
+    double mean_x = 0;
+    double mean_y = 0;
+    for (std::size_t i = 0; i < samples.size(); ++i) {
+        mean_x += static_cast<double>(i) * kCallsPerPoint;
+        mean_y += static_cast<double>(samples[i]);
+    }
+    mean_x /= n;
+    mean_y /= n;
+    double sxy = 0;
+    double sxx = 0;
+    for (std::size_t i = 0; i < samples.size(); ++i) {
+        const double dx = static_cast<double>(i) * kCallsPerPoint - mean_x;
+        sxy += dx * (static_cast<double>(samples[i]) - mean_y);
+        sxx += dx * dx;
+    }
+    return sxy / sxx;
+}
+
 }
 
 CheckResult check_asan_retention(const std::string& binary) {
@@ -63,9 +98,7 @@ CheckResult check_asan_retention(const std::string& binary) {
     const fs::path workspace = sandbox / "ws";
     fs::create_directories(workspace);
     std::ofstream(sandbox / "quiet.json") << R"({"mcpServers":{"playwriter":{"disabled":true}}})";
-    long long first = -1;
-    long long second = -1;
-    long long third = -1;
+    std::vector<long long> samples;
     {
         Session session(binary, workspace, sandbox, kWatchdogMs, true);
         if (!session.started()) {
@@ -77,25 +110,30 @@ CheckResult check_asan_retention(const std::string& binary) {
             if (pid < 0) {
                 result.failures.push_back("no gm-core worker process was found under the session");
             } else {
-                first = live_bytes(session, pid);
-                for (int i = 0; i < kCalls; ++i) session.body("return 1;");
-                second = live_bytes(session, pid);
-                for (int i = 0; i < kCalls; ++i) session.body("return 1;");
-                third = live_bytes(session, pid);
-                if (first < 0 || second < 0 || third < 0) {
+                for (int point = 0; point < kPoints; ++point) {
+                    if (point > 0) {
+                        for (int i = 0; i < kCallsPerPoint; ++i) session.body("return 1;");
+                    }
+                    samples.push_back(median_live_bytes(session, pid));
+                }
+                const bool probed = std::find(samples.begin(), samples.end(), -1LL) == samples.end();
+                if (!probed) {
                     result.failures.push_back("the worker did not answer the ASan probe; is this an ASan build?");
                 } else {
-                    const double first_window = static_cast<double>(second - first) / kCalls;
-                    const double second_window = static_cast<double>(third - second) / kCalls;
-                    if (first_window > kLimitBytesPerCall && second_window > kLimitBytesPerCall) {
-                        result.failures.push_back("live heap grows " + std::to_string(first_window) + " then " + std::to_string(second_window) +
-                                                  " bytes per run_code call over two windows of " + std::to_string(kCalls) + " calls (limit " +
-                                                  std::to_string(kLimitBytesPerCall) + "; live " + std::to_string(first) + ", " + std::to_string(second) + ", " +
-                                                  std::to_string(third) + " bytes)");
+                    const double per_call = slope_per_call(samples);
+                    const std::string series = [&samples] {
+                        std::string text;
+                        for (const long long bytes : samples) text += (text.empty() ? "" : " ") + std::to_string(bytes);
+                        return text;
+                    }();
+                    if (per_call > kLimitBytesPerCall) {
+                        result.failures.push_back("live heap grows " + std::to_string(per_call) + " bytes per run_code call (least-squares slope over " +
+                                                  std::to_string((kPoints - 1) * kCallsPerPoint) + " calls after warm-up; limit " + std::to_string(kLimitBytesPerCall) +
+                                                  "; median live bytes per point: " + series + ")");
                     }
-                    result.summary = "live heap per run_code call over two windows of " + std::to_string(kCalls) + " calls: " + std::to_string(first_window) +
-                                     " then " + std::to_string(second_window) + " bytes (live " + std::to_string(first) + " after warm-up, " +
-                                     std::to_string(second) + " then " + std::to_string(third) + " bytes)";
+                    result.summary = "live heap slope over " + std::to_string((kPoints - 1) * kCallsPerPoint) + " run_code calls after warm-up: " +
+                                     std::to_string(per_call) + " bytes per call (median of " + std::to_string(kProbesPerPoint) + " probes at " +
+                                     std::to_string(kPoints) + " points; live bytes: " + series + ")";
                 }
             }
         }

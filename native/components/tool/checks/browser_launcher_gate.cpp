@@ -597,7 +597,7 @@ CheckResult check_browser_last_window(const std::string&) {
         skipped.summary = "skipped: needs a display, since the launcher starts a headless browser without one";
         return skipped;
     }
-    CheckResult result = with_started_gate("last-window", {}, [](const StartedGate& gate, const Context& context, CheckResult& inner) {
+    CheckResult result = with_started_gate("last-window", {"PLAYWRITER_START_HOLD_MS=60000"}, [](const StartedGate& gate, const Context& context, CheckResult& inner) {
         long long lease = 0;
         const int lease_fd = lease_socket(gate.port, lease);
         if (lease_fd < 0 || lease == 0) inner.failures.push_back("the client could not take a lease on the gate");
@@ -608,7 +608,7 @@ CheckResult check_browser_last_window(const std::string&) {
         if (lease_fd >= 0) ::close(lease_fd);
         const auto released = std::chrono::steady_clock::now();
         while (proc::start_time_of(gate.gate_pid) != 0 && std::chrono::steady_clock::now() - released < std::chrono::seconds(75)) std::this_thread::sleep_for(std::chrono::milliseconds(500));
-        if (proc::start_time_of(gate.gate_pid) != 0) inner.failures.push_back("the gate (pid " + std::to_string(gate.gate_pid) + ") was still running 75 s after the client released its lease; the start hold is IDLE_MS (60 s here) and the grace is 5 s");
+        if (proc::start_time_of(gate.gate_pid) != 0) inner.failures.push_back("the gate (pid " + std::to_string(gate.gate_pid) + ") was still running 75 s after the client released its lease; the start hold is PLAYWRITER_START_HOLD_MS (60 s here) and the grace is 5 s");
     });
     if (result.failures.empty()) result.summary = "closing the client's own page leaves the project browser running: the browser keeps a window the client does not own, so the last page closing does not exit a headful Chromium";
     return result;

@@ -17,7 +17,7 @@ concurrency:
 
 env:
   BUILD: build/rel-edge
-  ELSEWHERE: check-playwriter-platform check-idle-cpu check-worker-growth check-update-checkout check-update-checked check-handover-in-flight check-relay-reexec check-asan-retention
+  ELSEWHERE: check-playwriter-platform check-idle-cpu check-worker-growth check-update-checkout check-update-checked check-handover-in-flight check-relay-reexec check-asan-retention check-update-lock
 
 jobs:
   build:
@@ -172,7 +172,7 @@ jobs:
           GM_CHECK_JOBS: "1"
           GM_PHASE_B_SHARD: 1/1
           GM_PHASE_B_PLAN: ${{ runner.temp }}/empty-plan.txt
-          GM_PHASE_B_ONLY: check-idle-cpu check-worker-growth
+          GM_PHASE_B_ONLY: check-idle-cpu check-worker-growth check-playwriter-platform
           TMPDIR: ${{ runner.temp }}
         run: |
           : > "$GM_PHASE_B_PLAN"
@@ -263,6 +263,34 @@ jobs:
           chmod +x "$BUILD-staged/build/tool/gm-tool"
           env -u LD_PRELOAD "$BUILD-staged/build/tool/gm-tool" check build/asan/native/components/host/gm check-asan-retention
 
+  update-lock:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-release
+          path: ${{ env.BUILD }}-staged
+      - name: Lay out the build
+        shell: bash
+        run: |
+          mkdir -p "$BUILD/native/components/tool"
+          cp -a "$BUILD-staged/build/CMakeCache.txt" "$BUILD/CMakeCache.txt"
+          cp -a "$BUILD-staged/build/gmnew" "$BUILD/gmnew"
+          cp -a "$BUILD-staged/build/host" "$BUILD/native/components/host"
+          cp -a "$BUILD-staged/build/tool/gm-tool" "$BUILD/native/components/tool/gm-tool"
+          chmod +x "$BUILD/native/components/host/gm" "$BUILD/native/components/host/gm-core" "$BUILD/native/components/tool/gm-tool"
+      - name: Update lock with a holder in a second pid namespace (passwordless sudo)
+        shell: bash
+        env:
+          GM_REQUIRE_NAMESPACE_PHASE: "1"
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          sudo -n true
+          $BUILD/native/components/tool/gm-tool check $BUILD/native/components/host/gm check-update-lock
+
   windows-compile:
     runs-on: windows-latest
     timeout-minutes: 40
@@ -287,7 +315,7 @@ jobs:
           cmake --build build/x64-windows-release --target gm gm-tool
 
   gate:
-    needs: [build, shard, timing, copy, asan, windows-compile]
+    needs: [build, shard, timing, copy, asan, update-lock, windows-compile]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
