@@ -2776,7 +2776,7 @@ struct Server::State {
         if (next && !options.child && child_asked && s().finished_at_boot) return refuse(name, args, owner_restart_text());
         if (s().ended && !(child && s().finished_at_boot)) return refuse(name, args, ended_reason(child));
         if (name == "run_code") return run_code(args);
-        if (name == "next_context") return child || args.find("run") != nullptr ? child_context(args) : next_context(args);
+        if (name == "next_context") return child_asked || args.find("run") != nullptr ? child_context(args) : next_context(args);
         if (name == "task_set") return task_set(args);
         return finish(args);
     }

@@ -80,7 +80,7 @@ gm is one long-horizon worker: an MCP server that runs a task as one append-only
 ## Ship and commits
 
 - Commit only through gm-tool ship (see Owner rules). On a collision, fetch, reapply on origin's tip, and push. Do not clone to get around one.
-- Every push of main is gated: .githooks/pre-push refuses unless build/release/phase-b.pass names the pushed tip's tree, and the refusal names the commit and its author (check-pre-push-gate). git push --no-verify skips it, so do not. In CI a red Phase B prints gm-tool red-report (check-red-report).
+- Every push of main is gated: .githooks/pre-push refuses unless build/release/phase-b.pass names the pushed tip's tree, or the newest hosted ship run for the exact commit is green in every job, read live through gh; a missing, running, red, skipped-job or unreachable run refuses with its reason (check-pre-push-gate, dispatcher decision 2026-12-22). So a commit is built on Actions: push it to a branch, gh workflow run ship.yml --ref <branch>, then push main. git push --no-verify skips it, so do not. In CI a red Phase B prints gm-tool red-report (check-red-report).
 
 ## Keeping this file
 
