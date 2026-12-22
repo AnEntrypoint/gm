@@ -133,11 +133,12 @@ void add_cut_run(json::Value& reply, const std::string& text, std::size_t length
     }
     const OutputArtifact artifact = store_artifact(text, run_dir, "run_code");
     const std::string clean = redact_secrets(text);
-    const std::string page = utf8_head(clean, cap);
-    const std::size_t shown = gm::utf16_length(page);
     const std::size_t total = gm::utf16_length(clean);
+    const std::string reserve = gm::marker::cut_line(total, artifact.path);
+    const std::string page = utf8_head(clean, cap - reserve.size() - 1);
+    const std::size_t shown = gm::utf16_length(page);
     const std::string path_json = json::dump(json::Value(artifact.path));
-    reply.set(key, page);
+    reply.set(key, page + "\n" + gm::marker::cut_line(total - shown, artifact.path));
     reply.set("truncated", true);
     reply.set("complete", false);
     reply.set("outputPath", artifact.path);
@@ -673,6 +674,7 @@ struct Server::State {
         std::optional<std::string> ended_task;
         std::optional<std::string> start_override;
         bool end_logged = false;
+        bool finished_at_boot = false;
         std::vector<std::pair<int, std::string>> rules_open;
         bool run_started = false;
         bool owner_seen = false;
@@ -1171,6 +1173,7 @@ struct Server::State {
             }
             if (closed_at_boot) {
                 s().ended = closed_at_boot;
+                s().finished_at_boot = *closed_at_boot == "finished";
                 s().end_logged = true;
                 std::string closed_task = logged_task;
                 if (!has_task_event) {
@@ -1495,6 +1498,11 @@ struct Server::State {
         }
         s().child_seen = true;
         s().child_reading = true;
+        if (s().finished_at_boot) {
+            s().finished_at_boot = false;
+            s().ended.reset();
+            ended_note.reset();
+        }
         return act(
             "child_context", args,
             [&, corrected](std::uint64_t) {
@@ -1824,7 +1832,7 @@ struct Server::State {
             end = total;
         }
         if (from > end) from = end;
-        static const std::set<std::string> kStatusFields = {"job", "command", "state", "pid", "pidStart", "startMono", "startWall", "timeoutMs", "durMs", "body", "step", "error", "complete", "reason"};
+        static const std::set<std::string> kStatusFields = {"job", "command", "state", "pid", "pidStart", "startMono", "startWall", "timeoutMs", "durMs", "body", "step", "error", "complete", "reason", "outputPath"};
         Value reply = object().set("ok", true);
         for (const json::Member& m : status->as_object()) {
             if (kStatusFields.count(m.first)) reply.set(m.first, m.second);
@@ -1848,7 +1856,13 @@ struct Server::State {
         if (state && state->is_string() && state->as_string() == "running" && status->find("body")) {
             reply.set("progress", body_text(s(), static_cast<std::uint64_t>(status->find("body")->as_number()), kTailCap));
         }
-        return reply.set("output", js_slice(text, from, end))
+        std::string output = js_slice(text, from, end);
+        if (end < total) {
+            if (const Value* saved_path = status->find("outputPath"); saved_path != nullptr && saved_path->is_string()) {
+                output += "\n" + gm::marker::cut_line(total - (end - from), saved_path->as_string());
+            }
+        }
+        return reply.set("output", output)
             .set("total", number_of(total))
             .set("truncated", from > 0 || end < total)
             .set("offset", number_of(from))
@@ -2748,7 +2762,7 @@ struct Server::State {
 
     Value invoke(const std::string& name, const Value& args) {
         bool child = name == "next_context" && args.find("child") && args.find("child")->is_bool() && args.find("child")->as_bool();
-        if (s().ended) return refuse(name, args, ended_reason(child));
+        if (s().ended && !(child && s().finished_at_boot)) return refuse(name, args, ended_reason(child));
         if (name == "run_code") return run_code(args);
         if (name == "next_context") return child || args.find("run") != nullptr ? child_context(args) : next_context(args);
         if (name == "task_set") return task_set(args);

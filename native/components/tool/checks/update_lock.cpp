@@ -3,6 +3,7 @@
 #include "support.hpp"
 
 #include <chrono>
+#include <cstdlib>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -166,6 +167,8 @@ CheckResult check_update_lock(const std::string& binary) {
     }
     if (!nested) {
         namespace_result = "no second pid namespace could be started (unprivileged: " + unprivileged_reason + "; sudo -n: " + launch_reason + ")";
+        const char* required = std::getenv("GM_REQUIRE_NAMESPACE_PHASE");
+        if (required != nullptr && std::string(required) == "1") result.failures.push_back("the second pid namespace phase is required (GM_REQUIRE_NAMESPACE_PHASE=1) and did not run: " + namespace_result);
     } else {
         const auto refused_across_ns = proc::run(update, repo, {}, kRunLimitMs);
         if (refused_across_ns.out.find("another update is running") == std::string::npos)

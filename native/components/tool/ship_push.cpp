@@ -237,6 +237,23 @@ CiReport ci_report(const fs::path& root, const std::string& sha) {
     return report;
 }
 
+std::string update_lock_failure(const fs::path& root, const std::string& sha) {
+    const auto listed = run_in(root, {"gh", "run", "list", "--commit", sha, "--workflow", "ship", "--limit", "5", "--json", "databaseId,url", "--jq", ".[] | (.databaseId | tostring) + \" \" + .url"}, 120000);
+    if (!succeeded(listed)) return "CI: RED on " + sha + ": gh run list for the ship workflow failed: " + listed.err.substr(0, 200);
+    std::istringstream rows(listed.out);
+    std::string id;
+    std::string url;
+    rows >> id >> url;
+    if (id.empty()) return "CI: RED on " + sha + ": no ship run exists for it, so job update-lock is missing";
+    const auto viewed = run_in(root, {"gh", "run", "view", id, "--json", "jobs", "--jq", ".jobs[] | select(.name == \"update-lock\") | (if (.conclusion // \"\") == \"\" then \"not finished\" else .conclusion end)"}, 120000);
+    if (!succeeded(viewed)) return "CI: RED on " + sha + ": gh run view " + id + " failed: " + viewed.err.substr(0, 200);
+    std::istringstream states(viewed.out);
+    std::string state;
+    states >> state;
+    if (state == "success") return "";
+    return "CI: RED on " + sha + ": job update-lock of ship run " + url + " is " + (state.empty() ? std::string("missing") : state) + ", not success";
+}
+
 int ci_after_push(const fs::path& root, const std::string& sha) {
     const char* seam_url = std::getenv("GM_SHIP_CI_ORIGIN_URL");
     const std::string url = seam_url != nullptr && *seam_url != '\0' ? std::string(seam_url) : git_line(root, {"remote", "get-url", "origin"});
@@ -259,7 +276,12 @@ int ci_after_push(const fs::path& root, const std::string& sha) {
     for (;;) {
         const CiReport report = ci_report(root, sha);
         if (report.state == CiState::green) {
-            std::printf("CI: release is green on %s (%s)\n", sha.c_str(), report.detail.c_str());
+            const std::string lock = update_lock_failure(root, sha);
+            if (!lock.empty()) {
+                std::printf("%s\n", lock.c_str());
+                return 1;
+            }
+            std::printf("CI: release is green on %s (%s); ship job update-lock is success\n", sha.c_str(), report.detail.c_str());
             return 0;
         }
         if (report.state == CiState::red) {
