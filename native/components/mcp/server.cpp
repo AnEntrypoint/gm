@@ -2760,8 +2760,20 @@ struct Server::State {
                " for a host's file tool, but that file read does not clear this gate. Every other run_code is refused until the skill is read on this connection; a run_code whose first verb is gm.read_file({ path: 'skill://gm/SKILL.md' }) reads the served skill in band and clears the gate for the whole connection. That read is the only one needed: later run_code bodies on this connection do not repeat it.";
     }
 
+    std::string child_connection_text() {
+        return "this connection is a child (started with --child yes) and cannot move the parent run; call next_context({ child: true, run: \"<run id>\" }) to read the run, or start the child's own run";
+    }
+
+    std::string owner_restart_text() {
+        return "an owner restarted after the run finished has no child access: this connection was started without --child yes, so next_context({ child: true }) is refused; a child worker started with --child yes can read the ended run";
+    }
+
     Value invoke(const std::string& name, const Value& args) {
-        bool child = name == "next_context" && args.find("child") && args.find("child")->is_bool() && args.find("child")->as_bool();
+        const bool next = name == "next_context";
+        const bool child_asked = next && args.find("child") && args.find("child")->is_bool() && args.find("child")->as_bool();
+        const bool child = child_asked && options.child;
+        if (next && options.child && !child_asked) return refuse(name, args, child_connection_text());
+        if (next && !options.child && child_asked && s().finished_at_boot) return refuse(name, args, owner_restart_text());
         if (s().ended && !(child && s().finished_at_boot)) return refuse(name, args, ended_reason(child));
         if (name == "run_code") return run_code(args);
         if (name == "next_context") return child || args.find("run") != nullptr ? child_context(args) : next_context(args);

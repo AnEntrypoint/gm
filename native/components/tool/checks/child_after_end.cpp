@@ -26,7 +26,7 @@ std::string connection_of(const fs::path& run_dir) {
 
 Session child_worker(const std::string& binary, const fs::path& workspace, const fs::path& sandbox, const fs::path& run_dir, const std::string& owner_id) {
     return Session(std::vector<std::string>{binary, "worker", "--workspace", workspace.string(), "--run-dir", run_dir.string(),
-                                            "--supervised", "yes", "--owner", owner_id},
+                                            "--supervised", "yes", "--child", "yes", "--owner", owner_id},
                    workspace, sandbox, 300000);
 }
 

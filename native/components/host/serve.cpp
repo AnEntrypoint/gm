@@ -144,7 +144,7 @@ int run_serve(const HostArgs& args) {
     RelayOptions options;
     options.run_log = run_log;
     options.worker_argv = {worker_executable(install_dir).string(), "worker"};
-    for (std::string& arg : without_flags(args.rest, {"--runs", "--resume", "--run-dir", "--workspace", "--supervised", "--owner", "--resend", "--from-build"}))
+    for (std::string& arg : without_flags(args.rest, {"--runs", "--resume", "--run-dir", "--workspace", "--supervised", "--child", "--owner", "--resend", "--from-build"}))
         options.worker_argv.push_back(std::move(arg));
     options.worker_argv.insert(options.worker_argv.end(), {"--workspace", workspace.string(), "--run-dir",
                                                            run_dir->string(), "--supervised", "yes", "--owner",
