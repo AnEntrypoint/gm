@@ -67,6 +67,12 @@ CheckResult check_child_flag_run(const std::string& binary) {
                     if (support::flag(reply, "ok", true) && support::text_of(reply, "run") == run_id) {
                         result.failures.push_back("a subagent sharing the owner's connection called next_context without child:true and was given a step on the parent run " + run_id + ": " + json::dump(reply).substr(0, 300));
                     }
+                    const json::Value ended = tool_json(subagent, "finish", json::Object{{"witness", "from a child worker"}, {"owner", true}});
+                    if (!support::flag(ended, "refused", true)) result.failures.push_back("a child worker's finish ended the parent run " + run_id + ": " + json::dump(ended).substr(0, 300));
+                    const json::Value replaced = tool_json(subagent, "task_set", json::Object{{"task", "a child's task"}, {"owner", true}});
+                    if (!support::flag(replaced, "refused", true)) result.failures.push_back("a child worker's task_set replaced the task of run " + run_id + ": " + json::dump(replaced).substr(0, 300));
+                    const json::Value from_body = output_value(tool_json(subagent, "run_code", json::Object{{"body", "try { return await gm.task_set({ task: \"a child's task\", owner: true }); } catch (error) { return { ok: false, error: String(error) }; }"}}));
+                    if (!support::flag(from_body, "ok", false)) result.failures.push_back("a child worker's gm.task_set in a run_code body replaced the task of run " + run_id + ": " + json::dump(from_body).substr(0, 300));
                     const json::Value after = tool_json(owner, "next_context", json::Object{});
                     const double step_after = step_of(after);
                     if (step_after != step_before + 1) {

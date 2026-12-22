@@ -236,13 +236,15 @@ const std::string kNextContextDescription =
     "with child, names that owning run, and another run is refused. compactChildren defaults to true and summarizes child run_code "
     "and code-call generations into counts with a seq range and a gm.query_log note; pass compactChildren: false to replay them in full. While pending, parent-action, "
     "job, row and recovery events stay full; the default feed is unchanged. task, when set, replaces the run's "
-    "task text; use it in the first step when a host cut the slash-command task to its first word. A later task replacement needs owner:true, from the owning run or from a child context (child: true) alike. After finish, the successor run inherits the ended run's task, so a new task on its first call needs owner:true.";
+    "task text; use it in the first step when a host cut the slash-command task to its first word. A later task replacement needs owner:true, from the owning run or from a child context (child: true) alike, except on a host that shares the connection, where a call with both owner: true and child: true is refused. After finish, the successor run inherits the ended run's task, so a new task on its first call needs owner:true.";
 const std::string kFinishDescription =
     "End the run. witness is one string that quotes the evidence you observed. gaps optionally lists, one string "
     "each, what the run did not check; the end event logs them. finish is refused while a background run is running, "
     "and stopBackground true kills it first. finish is refused while a PRD or question row is open, and names the "
     "rows. A gap that names an open row is refused too. At the step limit only, openRows lists each open row of this run "
-    "with a reason, and finish proceeds while those rows stay open.";
+    "with a reason, and finish proceeds while those rows stay open. On a host that runs subagents on the session's own "
+    "connection (Claude Code), owner: true is required and says the session that opened the run makes the call; a subagent "
+    "never sends finish, it returns its result to the session that started it.";
 
 std::string run_code_description(const std::string& verb_names) {
     return "Run a JavaScript body in the project. Text that holds backticks or ${ (a script, a template, a shell command) goes in data, any JSON value, which the body reads as data. The body is an ES module when format is esm and CommonJS when format is cjs. "
@@ -390,6 +392,7 @@ Value code_tools(const VerbTable& verbs) {
                                               .set("witness", str_schema())
                                               .set("gaps", object().set("type", "array").set("items", str_schema()))
                                               .set("stopBackground", bool_schema())
+                                              .set("owner", bool_schema())
                                               .set("openRows", object().set("type", "array").set("items", object().set("type", "object"))),
                                           {"witness"}));
     Value format = object().set("type", "string").set("enum", string_array({"esm", "cjs"}));
@@ -1452,6 +1455,7 @@ struct Server::State {
     }
 
     Value task_set(const Value& args) {
+        if (options.child || flag_true(args, "child")) return refuse("task_set", args, child_cannot_end_text());
         const Value* owner = args.find("owner");
         if (owner == nullptr || !owner->is_bool() || !owner->as_bool()) return refuse("task_set", args, "task_set needs owner:true");
         if (!s().run_started) return refuse("task_set", args, "task_set needs a first next_context");
@@ -1509,7 +1513,7 @@ struct Server::State {
         const Value* owner_arg = args.find("owner");
         bool owner = owner_arg && owner_arg->is_bool() && owner_arg->as_bool();
         if (!corrected.empty() && !owner) {
-            return refuse("child_context", args, "a task replacement after the first step needs owner:true; retry with next_context({ child: true, run: \"<run id>\", task: \"<new task>\", owner: true })");
+            return refuse("child_context", args, "a task replacement after the first step needs owner:true; retry with next_context({ child: true, run: \"<run id>\", task: \"<new task>\", owner: true }), or, where the host shares one connection with its subagents, leave the task to the session that opened the run");
         }
         s().child_seen = true;
         s().child_reading = true;
@@ -2788,6 +2792,32 @@ struct Server::State {
         return "this host runs subagents on the session's own connection, so once run " + s().run_id + " has started a next_context call says who makes it. The session that opened the run repeats the call with owner: true; a subagent calls next_context({ child: true, run: \"" + s().run_id + "\" }). No step was taken and no event was delivered";
     }
 
+    std::string child_cannot_end_text() {
+        return "a subagent does not end run " + s().run_id + " or replace its task: it returns its result to the session that started it, and that session sends finish with owner: true. The run is unchanged";
+    }
+
+    std::string undeclared_finish_text() {
+        return "this host runs subagents on the session's own connection, so finish says who makes it. The session that opened run " + s().run_id + " repeats the call with owner: true; a subagent sends no finish and returns its result to the session that started it. The run is unchanged";
+    }
+
+    std::string both_callers_text() {
+        return "owner: true and child: true name two different callers. The session that opened run " + s().run_id + " passes owner: true alone; a subagent passes child: true alone and cannot replace the run's task. The run is unchanged";
+    }
+
+    std::optional<std::string> caller_refusal(const std::string& name, const Value& args, bool shared_connection) {
+        const bool child = flag_true(args, "child");
+        const bool owner = flag_true(args, "owner");
+        if (name == "finish") {
+            if (options.child || child) return child_cannot_end_text();
+            if (shared_connection && !owner) return undeclared_finish_text();
+            return std::nullopt;
+        }
+        if (name != "next_context" || !shared_connection) return std::nullopt;
+        if (child && owner) return both_callers_text();
+        if (s().run_started && !child && !owner && args.find("run") == nullptr) return undeclared_caller_text();
+        return std::nullopt;
+    }
+
     Value invoke(const std::string& name, const Value& args, bool shared_connection) {
         const bool next = name == "next_context";
         const bool child_asked = next && flag_true(args, "child");
@@ -2795,7 +2825,7 @@ struct Server::State {
         if (next && options.child && !child_asked) return refuse(name, args, child_connection_text());
         if (next && !options.child && child_asked && s().finished_at_boot) return refuse(name, args, owner_restart_text());
         if (s().ended && !(child && s().finished_at_boot)) return refuse(name, args, ended_reason(child));
-        if (next && shared_connection && s().run_started && !child_asked && args.find("run") == nullptr && !flag_true(args, "owner")) return refuse(name, args, undeclared_caller_text());
+        if (const auto refusal = caller_refusal(name, args, shared_connection)) return refuse(name, args, *refusal, name != "finish");
         if (name == "run_code") return run_code(args);
         if (name == "next_context") return child_asked || args.find("run") != nullptr ? child_context(args) : next_context(args);
         if (name == "task_set") return task_set(args);
