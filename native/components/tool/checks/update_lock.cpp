@@ -3,6 +3,9 @@
 #include "support.hpp"
 
 #include <chrono>
+#include <memory>
+#include <optional>
+#include <sstream>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -28,6 +31,42 @@ bool wait_for_file(const fs::path& file, std::chrono::seconds limit) {
     return true;
 }
 
+}
+
+std::vector<long> children_of(long pid, bool elevated) {
+    const std::string path = "/proc/" + std::to_string(pid) + "/task/" + std::to_string(pid) + "/children";
+    std::string text;
+    if (elevated) {
+        text = proc::run({"sudo", "-n", "cat", path}, {}, {}, 10000).out;
+    } else {
+        std::ifstream in(path);
+        std::stringstream body;
+        body << in.rdbuf();
+        text = body.str();
+    }
+    std::istringstream kids(text);
+    std::vector<long> out;
+    long kid = 0;
+    while (kids >> kid) out.push_back(kid);
+    return out;
+}
+
+long leaf_of(long pid, bool elevated) {
+    long current = pid;
+    for (int depth = 0; depth < 8; ++depth) {
+        const std::vector<long> kids = children_of(current, elevated);
+        if (kids.empty()) break;
+        current = kids.front();
+    }
+    return current == pid ? -1 : current;
+}
+
+void kill_pid(long pid, bool elevated) {
+    if (elevated) {
+        proc::run({"sudo", "-n", "kill", "-KILL", std::to_string(pid)}, {}, {}, 10000);
+    } else {
+        proc::run({"kill", "-KILL", std::to_string(pid)}, {}, {}, 10000);
+    }
 }
 
 CheckResult check_update_lock(const std::string& binary) {
@@ -96,29 +135,48 @@ CheckResult check_update_lock(const std::string& binary) {
 
     std::string namespace_result;
     const fs::path nested_ready = scratch / "nested-ready";
-    const auto nested = proc::Child::spawn({"unshare", "--user", "--map-root-user", "--pid", "--fork", "--mount-proc", "/bin/sh", "-c", "exec 9>>\"$1\"; flock -n 9 || exit 3; : > \"$2\"; exec sleep 600", "sh", lock.string(), nested_ready.string()});
+    const std::string holder_script = "exec 9>>\"$1\"; flock -n 9 || exit 3; : > \"$2\"; exec sleep 600";
+    const std::vector<std::string> unprivileged = {"unshare", "--user", "--map-root-user", "--pid", "--fork", "--mount-proc", "/bin/sh", "-c", holder_script, "sh", lock.string(), nested_ready.string()};
+    const std::vector<std::string> elevated_argv = {"sudo", "-n", "unshare", "--pid", "--fork", "--mount-proc", "/bin/sh", "-c", holder_script, "sh", lock.string(), nested_ready.string()};
+    std::string launch_reason;
+    const auto launch = [&](const std::vector<std::string>& argv) -> std::shared_ptr<proc::Child> {
+        std::error_code cleanup_ec;
+        fs::remove(nested_ready, cleanup_ec);
+        auto spawned = proc::Child::spawn(argv);
+        if (!spawned) {
+            launch_reason = spawned.error();
+            return nullptr;
+        }
+        const std::shared_ptr<proc::Child> child = *spawned;
+        if (!wait_for_file(nested_ready, std::chrono::seconds(10))) {
+            const std::optional<int> exited = child->wait_for(std::chrono::milliseconds(0));
+            launch_reason = exited ? "exit " + std::to_string(*exited) : "the holder did not take the flock within 10 s";
+            child->kill();
+            child->wait_for(std::chrono::seconds(5));
+            return nullptr;
+        }
+        return child;
+    };
+    std::shared_ptr<proc::Child> nested = launch(unprivileged);
+    const std::string unprivileged_reason = launch_reason;
+    bool elevated = false;
     if (!nested) {
-        namespace_result = "a second pid namespace could not be started: " + nested.error();
-    } else if (!wait_for_file(nested_ready, std::chrono::seconds(10))) {
-        const std::optional<int> exited = (*nested)->wait_for(std::chrono::milliseconds(0));
-        namespace_result = exited ? "unshare could not create a second pid namespace here (exit " + std::to_string(*exited) + ")" : "a second pid namespace holder did not take the flock within 10 s";
-        (*nested)->kill();
-        (*nested)->wait_for(std::chrono::seconds(5));
+        nested = launch(elevated_argv);
+        elevated = nested != nullptr;
+    }
+    if (!nested) {
+        namespace_result = "no second pid namespace could be started (unprivileged: " + unprivileged_reason + "; sudo -n: " + launch_reason + ")";
     } else {
         const auto refused_across_ns = proc::run(update, repo, {}, kRunLimitMs);
         if (refused_across_ns.out.find("another update is running") == std::string::npos)
             result.failures.push_back("an updater refused by a flock holder in a second pid namespace was not refused as busy: " + support::failure_text(refused_across_ns));
-        const std::string self_pid = std::to_string((*nested)->pid());
-        const auto children = proc::run({"cat", "/proc/" + self_pid + "/task/" + self_pid + "/children"}, scratch, {}, 10000);
-        std::istringstream kids(children.out);
-        long init = 0;
-        kids >> init;
-        if (init > 0) proc::run({"kill", "-KILL", std::to_string(init)}, scratch, {}, 10000);
-        (*nested)->wait_for(std::chrono::seconds(5));
+        const long init = leaf_of(static_cast<long>(nested->pid()), elevated);
+        if (init > 0) kill_pid(init, elevated);
+        nested->wait_for(std::chrono::seconds(5));
         const auto freed_across_ns = proc::run(update, repo, {}, kRunLimitMs);
         if (freed_across_ns.out.find("another update is running") != std::string::npos)
-            result.failures.push_back("an updater stayed refused after the holder in the second pid namespace was killed: " + freed_across_ns.out.substr(0, 200));
-        namespace_result = "a holder in a second pid namespace refused the host updater and released it when killed";
+            result.failures.push_back("an updater stayed refused after the holder in the second pid namespace was killed (init " + std::to_string(init) + "): " + freed_across_ns.out.substr(0, 200));
+        namespace_result = std::string("a holder in a second pid namespace (") + (elevated ? "sudo -n unshare --pid" : "unshare --user --map-root-user --pid") + ") refused the host updater and released it when its init was killed";
     }
 
     fs::remove_all(scratch, ec);

@@ -16,17 +16,16 @@ namespace fs = std::filesystem;
 constexpr const char* kBody = R"JS(
   await gm.write_file({ path: 'src.txt', content: 'line of source text\n'.repeat(1000) });
   await gm.write_file({ path: 'small.txt', content: 'short\n' });
-  const bounded = await gm.read_file({ path: 'src.txt' });
-  const refusedCopy = await gm.write_file({ path: 'copy.txt', content: bounded.output });
-  const copyAfterRefusal = await gm.stat_file({ path: 'copy.txt' });
-  const full = await gm.read_file({ path: 'src.txt', full: true });
-  const fullCopy = await gm.write_file({ path: 'copy.txt', content: full.output });
-  await gm.read_file({ path: 'small.txt' });
+  const cutLine = '<' + '<<gm-cut omitted=5 outputPath=/tmp/x.txt full=true>>>';
+  const whole = await gm.read_file({ path: 'src.txt' });
+  const wholeCopy = await gm.write_file({ path: 'copy.txt', content: whole.output });
+  const refusedCopy = await gm.write_file({ path: 'refused.txt', content: 'top\n' + cutLine + '\n' });
+  const refusedStat = await gm.stat_file({ path: 'refused.txt' });
+  const quoted = await gm.write_file({ path: 'quoted.txt', content: 'a cut starts with <' + '<<gm-cut and a pointer with <' + '<<gm-pointer, quoted as text' });
   const repeat = await gm.read_file({ path: 'small.txt' });
   const repeatCopy = await gm.write_file({ path: 'repeat.txt', content: repeat.output });
-  const refusedEdit = await gm.edit_file({ path: 'copy.txt', old: 'line of source text', new: bounded.output });
-  const quoted = await gm.write_file({ path: 'quoted.txt', content: 'a cut starts with <' + '<<gm-cut and a pointer with <' + '<<gm-pointer, quoted as text' });
-  return { quoted, bounded: { truncated: bounded.truncated, complete: bounded.complete, outputPath: bounded.outputPath, chars: String(bounded.output).length, output: bounded.output }, refusedCopy, copyAfterRefusal, full: { truncated: full.truncated, complete: full.complete }, fullCopy, repeat: { pointer: repeat.pointer ?? null, output: repeat.output }, repeatCopy, refusedEdit };
+  const refusedEdit = await gm.edit_file({ path: 'copy.txt', old: 'line of source text', new: cutLine });
+  return { quoted, wholeTruncated: whole.truncated, wholeCopy, refusedCopy, refusedStat, repeatCopy, repeat: { output: repeat.output }, refusedEdit };
 )JS";
 
 std::string repeat_line() {
@@ -70,38 +69,25 @@ CheckResult check_cut_marker(const std::string& binary) {
 
             if (read_text(workspace / "repeat.txt") != "short\n") result.failures.push_back("a repeat read is file text and must be written unchanged");
             if (read_text(workspace / "copy.txt") != repeat_line()) result.failures.push_back("copy.txt must hold the full text, not a cut");
-            if (value_at(r, "bounded") == nullptr) {
-                result.failures.push_back("the body did not return its results: " + json::dump(result_reply).substr(0, 300));
-            } else {
-                const std::string output_path = text_or_dump(r, "bounded.outputPath");
-                if (!bool_at(r, "bounded.truncated", true)) result.failures.push_back("a bounded read must say truncated: " + json::dump(*value_at(r, "bounded")).substr(0, 200));
-                if (!bool_at(r, "bounded.complete", false)) result.failures.push_back("a bounded read must say complete: false, in its JSON: " + json::dump(*value_at(r, "bounded")).substr(0, 200));
-                if (output_path.empty()) result.failures.push_back("a bounded read must name its outputPath");
-                const std::string cut_output = text_or_dump(r, "bounded.output");
-                if (!has(cut_output, "<<<gm-cut omitted=")) result.failures.push_back("the cut must be an unmistakable <<<gm-cut marker, not an ellipsis");
-                if (has(cut_output, "\n...\n")) result.failures.push_back("the cut must not be shaped like content (no ellipsis line)");
-                if (!bool_at(r, "quoted.ok", true)) result.failures.push_back("a write that only quotes the start of a marker must succeed: " + json::dump(*value_at(r, "quoted")).substr(0, 200));
-                if (!bool_at(r, "refusedCopy.ok", false)) result.failures.push_back("a write whose content carries the cut marker must be refused: " + json::dump(*value_at(r, "refusedCopy")).substr(0, 200));
-                const std::string refused = text_or_dump(r, "refusedCopy.error");
-                if (!has(refused, "outputPath") || !has(refused, "full: true") || (!output_path.empty() && !has(refused, output_path)))
-                    result.failures.push_back("the refusal must name outputPath and full: true: " + refused.substr(0, 300));
-                if (has(json::dump(value_at(r, "copyAfterRefusal") != nullptr ? *value_at(r, "copyAfterRefusal") : json::Value()), "\"exists\":true"))
-                    result.failures.push_back("a refused write must leave no copy.txt behind");
-                const json::Value* full = value_at(r, "full");
-                if (!(full != nullptr && (bool_at(*full, "complete", true) || bool_at(*full, "truncated", false)))) result.failures.push_back("a full read must not be bounded");
-                if (!bool_at(r, "fullCopy.ok", true)) result.failures.push_back("a write of a full read must succeed: " + json::dump(*value_at(r, "fullCopy")).substr(0, 200));
-                if (text_or_dump(r, "repeat.output") != "short\n") result.failures.push_back("a repeat read must return the file content: " + json::dump(*value_at(r, "repeat")).substr(0, 200));
-                if (!bool_at(r, "repeatCopy.ok", true)) result.failures.push_back("a repeat read's content must write: " + json::dump(*value_at(r, "repeatCopy")).substr(0, 300));
-                if (!bool_at(r, "refusedEdit.ok", false) || !has(text_or_dump(r, "refusedEdit.error"), "outputPath"))
-                    result.failures.push_back("an edit whose new text carries the cut marker must be refused: " + json::dump(*value_at(r, "refusedEdit")).substr(0, 300));
-            }
+            if (!bool_at(r, "wholeTruncated", false)) result.failures.push_back("a whole read inside run_code must not be cut");
+            if (!bool_at(r, "wholeCopy.ok", true)) result.failures.push_back("a write of a whole read must succeed: " + json::dump(*value_at(r, "wholeCopy")).substr(0, 200));
+            if (!bool_at(r, "quoted.ok", true)) result.failures.push_back("a write that only quotes the start of a marker must succeed: " + json::dump(*value_at(r, "quoted")).substr(0, 200));
+            if (!bool_at(r, "refusedCopy.ok", false)) result.failures.push_back("a write whose content carries a cut line must be refused: " + json::dump(*value_at(r, "refusedCopy")).substr(0, 200));
+            const std::string refused = text_or_dump(r, "refusedCopy.error");
+            if (!has(refused, "outputPath") || !has(refused, "full: true")) result.failures.push_back("the refusal must name outputPath and full: true: " + refused.substr(0, 300));
+            if (has(json::dump(value_at(r, "refusedStat") != nullptr ? *value_at(r, "refusedStat") : json::Value()), "\"exists\":true"))
+                result.failures.push_back("a refused write must leave no refused.txt behind");
+            if (text_or_dump(r, "repeat.output") != "short\n") result.failures.push_back("a repeat read must return the file content: " + json::dump(*value_at(r, "repeat")).substr(0, 200));
+            if (!bool_at(r, "repeatCopy.ok", true)) result.failures.push_back("a repeat read's content must write: " + json::dump(*value_at(r, "repeatCopy")).substr(0, 300));
+            if (!bool_at(r, "refusedEdit.ok", false) || !has(text_or_dump(r, "refusedEdit.error"), "outputPath"))
+                result.failures.push_back("an edit whose new text carries a cut line must be refused: " + json::dump(*value_at(r, "refusedEdit")).substr(0, 300));
         }
         session.stop();
     }
     std::error_code ignored;
     fs::remove_all(sandbox, ignored);
     const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-    result.summary = "a bounded read says truncated and complete false with an outputPath and a <<<gm-cut marker; a write or edit carrying the cut is refused naming outputPath and full: true, and nothing reaches disk; a repeat read returns the file content and writes; a full read writes, and text that only quotes the start of a marker is written (wall " +
+    result.summary = "a whole read inside run_code is not cut and its write succeeds; a write or edit carrying a cut line is refused naming outputPath and full: true, and nothing reaches disk; text that only quotes the start of a marker is written; a repeat read returns the file content and writes (wall " +
                      std::to_string(wall) + " s)";
     return result;
 }

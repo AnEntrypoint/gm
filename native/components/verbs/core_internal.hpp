@@ -81,10 +81,12 @@ json::Value review_call(std::string_view name, const json::Value& args, const st
 bool is_code_ast_verb(std::string_view name);
 json::Value code_ast_call(std::string_view name, const json::Value& args, const std::filesystem::path& root);
 json::Value git_call(std::string_view name, const json::Value& args, const std::filesystem::path& workspace, LockedLog& log);
+bool is_writer_lock_verb(std::string_view name);
+json::Value writer_lock_call(std::string_view name, const json::Value& args, const std::filesystem::path& workspace);
 json::Value fetch_call(const json::Value& args, const std::filesystem::path& workspace, LockedLog& log, const std::filesystem::path& run_dir);
 
 inline constexpr std::size_t output_page = 20000;
-inline constexpr std::size_t read_page = gm::marker::kInlineChars;
+inline constexpr std::size_t read_page = gm::marker::kReadPageChars;
 inline constexpr std::size_t tail_cap = 2000;
 
 std::string to_valid_utf8(std::string_view bytes);

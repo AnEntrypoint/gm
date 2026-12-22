@@ -1,0 +1,81 @@
+#include "gm/tool.hpp"
+#include "support.hpp"
+
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <system_error>
+
+namespace gm::tool {
+namespace {
+
+constexpr std::size_t kFileChars = 30000;
+constexpr std::size_t kInlineBound = 6000;
+constexpr const char* kFileBody = "const r = await gm.read_file({ path: 'big.txt', full: true }); return String(r.output ?? '');";
+constexpr const char* kConsoleBody = "console.log('x'.repeat(30000)); return 'done';";
+
+std::string digits_text(std::size_t count) {
+    std::string text;
+    text.reserve(count);
+    for (std::size_t i = 0; text.size() < count; ++i) text += static_cast<char>('0' + i % 10);
+    return text;
+}
+
+}
+
+CheckResult check_run_code_reply_bound(const std::string& binary) {
+    CheckResult result;
+    const std::filesystem::path sandbox = support::fresh_sandbox("run-code-reply-bound");
+    const std::filesystem::path workspace = sandbox / "ws";
+    const std::string file_text = digits_text(kFileChars);
+    std::ofstream(workspace / "big.txt", std::ios::binary) << file_text;
+    json::Value returned;
+    json::Value printed;
+    bool started = false;
+    {
+        Session session(binary, workspace, sandbox, 300000, true);
+        if (!session.started()) {
+            result.failures.push_back("gm serve did not start from " + binary);
+        } else {
+            started = true;
+            support::start_session(session, "check-run-code-reply-bound");
+            returned = tool_json(session, "run_code", json::Object{{"body", kFileBody}});
+            printed = tool_json(session, "run_code", json::Object{{"body", kConsoleBody}});
+        }
+    }
+    const std::string output_path = started ? support::text_of(returned, "outputPath") : std::string();
+    const std::string kept = output_path.empty() ? std::string() : support::read_text(output_path);
+    std::error_code ec;
+    std::filesystem::remove_all(sandbox, ec);
+    if (!started) return result;
+
+    const std::string inline_text = support::text_of(returned, "output");
+    const json::Value* truncated = returned.find("truncated");
+    if (truncated == nullptr || !truncated->is_bool() || !truncated->as_bool()) {
+        result.failures.push_back("file body: a 30000-character reply is not marked truncated");
+    }
+    if (inline_text.size() > kInlineBound) {
+        result.failures.push_back("file body: the reply holds " + std::to_string(inline_text.size()) + " characters of the file inline, expected at most " + std::to_string(kInlineBound));
+    }
+    if (file_text.compare(0, inline_text.size(), inline_text) != 0) {
+        result.failures.push_back("file body: the inline text is not the start of the file");
+    }
+    if (output_path.empty()) {
+        result.failures.push_back("file body: no outputPath");
+    } else {
+        if (kept.size() != kFileChars) {
+            result.failures.push_back("file body: the outputPath file holds " + std::to_string(kept.size()) + " characters, expected the whole " + std::to_string(kFileChars));
+        }
+    }
+    const std::string console_output = support::text_of(printed, "output");
+    if (console_output.size() > kInlineBound) {
+        result.failures.push_back("console body: the reply holds " + std::to_string(console_output.size()) + " characters of console output inline, expected at most " + std::to_string(kInlineBound));
+    }
+    if (console_output != "done") {
+        result.failures.push_back("console body: the reply is not the returned value 'done'");
+    }
+    result.summary = "a run_code body returning a 30000-character file replies with at most 6000 characters inline, marked truncated, with an outputPath holding all 30000; a body that console.logs 30000 characters keeps them out of the reply";
+    return result;
+}
+
+}

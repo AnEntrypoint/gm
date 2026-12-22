@@ -421,9 +421,9 @@ void w23(const Context& context, Row& row) {
         "return { first: first.output.length, truncated: first.truncated, omitted: first.omittedChars, again: again.output.length, fresh: fresh.output.length, whole: whole.output.length };");
     const double first = number_of(reply, "output.first");
     const double omitted = number_of(reply, "output.omitted");
-    row.line = "bounded first read " + std::to_string(static_cast<long long>(first)) + " chars, omitted " + std::to_string(static_cast<long long>(omitted)) + "; full read " +
+    row.line = "first read " + std::to_string(static_cast<long long>(first)) + " chars, omitted " + std::to_string(static_cast<long long>(omitted)) + "; full read " +
                std::to_string(static_cast<long long>(number_of(reply, "output.whole")));
-    row.expect(first >= 6000 && first < 6400 && is_true(reply, "output.truncated") && omitted > 11000, "an 18000 char read was not bounded to about 6000 chars: " + clip(reply));
+    row.expect(first == 18000 && !is_true(reply, "output.truncated"), "an 18000 char read inside run_code was cut: " + clip(reply));
     row.expect(number_of(reply, "output.again") == first, "an identical repeat read did not return the same content: " + clip(reply));
     row.expect(number_of(reply, "output.fresh") == first, "a fresh read did not read again: " + clip(reply));
     row.expect(number_of(reply, "output.whole") == 18000, "a full read did not return all 18000 chars: " + clip(reply));

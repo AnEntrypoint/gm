@@ -35,10 +35,6 @@ std::string hint_chars(int offset) {
     return "pass unit: \"chars\", offset: " + std::to_string(offset) + " to read the rest";
 }
 
-std::string hint_lines(int offset, int limit) {
-    return "pass offset: " + std::to_string(offset) + " and limit: " + std::to_string(limit) + " to read the rest";
-}
-
 std::string notice(int at, const std::string& hint) {
     return "truncated at " + std::to_string(at) + " of " + std::to_string(kTotalBytes) + " bytes; " + hint;
 }
@@ -71,8 +67,6 @@ json::Value expectation(json::Value unit, int total, int offset, json::Value nex
 std::vector<Probe> probes() {
     const std::string whole_head = kAccented + kEmoji + kReplacement;
     const std::string whole_tail = xs(12) + kEmoji + "y\ntail ok\n";
-    const std::string first_line_tail = kAccented.substr(1) + kEmoji + kReplacement + "\n";
-    const std::string long_hint = "line 1 is longer than a page: pass unit: \"chars\", offset: 12025 to read the rest";
     const std::string inside = kEmoji + kReplacement + "\nxx";
     return {
         {"whole lines", "", expectation("lines", 3, 0, nullptr, false, nullptr, nullptr, nullptr, kTotalChars, whole_head, whole_tail)},
@@ -81,11 +75,11 @@ std::vector<Probe> probes() {
          expectation(nullptr, kTotalChars, 0, 22, true, nullptr, hint_chars(22), notice(29, hint_chars(22)), 21, kAccented, kAccented)},
         {"chars from inside an emoji", ", unit: 'chars', offset: " + std::to_string(kEmojiAt + 1) + ", limit: 5",
          expectation(nullptr, kTotalChars, 22, 27, true, nullptr, hint_chars(27), notice(10, hint_chars(27)), 6, inside, inside)},
-        {"chars page over the cap is clamped", ", unit: 'chars', offset: 0, limit: 20000",
-         expectation(nullptr, kTotalChars, 0, 12000, true, nullptr, hint_chars(12000), notice(12012, hint_chars(12000)), 12000, whole_head, xs(24))},
-        {"lines first page", ", offset: 0",
-         expectation("lines", 3, 0, 1, true, nullptr, hint_lines(1, 2), notice(37, hint_lines(1, 2)), 25, whole_head, first_line_tail)},
-        {"lines long line cut", ", offset: 1", expectation("lines", 3, 1, 2, true, true, long_hint, notice(12000, long_hint), 12000, xs(24), xs(24))},
+        {"chars page at the cap holds the whole file", ", unit: 'chars', offset: 0, limit: 30000",
+         expectation(nullptr, kTotalChars, 0, nullptr, false, nullptr, nullptr, nullptr, kTotalChars, whole_head, whole_tail)},
+        {"lines page holds the whole file", ", offset: 0",
+         expectation("lines", 3, 0, nullptr, false, nullptr, nullptr, nullptr, kTotalChars, whole_head, whole_tail)},
+        {"lines long line fits the page", ", offset: 1", expectation("lines", 3, 1, nullptr, false, nullptr, nullptr, nullptr, 20011, xs(24), whole_tail)},
         {"lines past the end", ", offset: 9", expectation("lines", 3, 9, nullptr, false, nullptr, nullptr, nullptr, 0, "", "")},
     };
 }

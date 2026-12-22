@@ -1633,6 +1633,10 @@ Caveats, recorded: adoption trusts kill(pid, 0), so a pid reused by another proc
 
 Superseded: the embedded txiki.js runtime (2026-11-10) is removed; the code runner is edge.js, pinned in tools/edgejs/pins.json (specs/txiki-removal.md stage 5).
 
+## run_code reply cap is 6000 characters (2026-12-22)
+
+Decision: a run_code reply holds at most 6000 characters inline (kOutputCap in native/components/mcp/server.cpp). A longer string or value is cut to its first 6000 characters, marked truncated, and outputPath holds all of it. Reason: a run_code reply goes into the model's context, so a body that returns a large file must not flood it; the caller pages the rest with gm.read_file. kOutputPage (20000) still bounds job_status and job tail pages, which are not run_code replies.
+
 ## run_code on edge.js (2026-11-28)
 
 - Decision (owner, 2026-11-28, specs/edge-js.md stage 1): gm is native code apart from the code runner, and the code runner's engine is edge.js (wasmerio/edgejs) in place of the embedded runtime that preceded it. Its vendor tree, patches and tooling are deleted, and the reds and checks that pinned them with them. gm-tool continue-setup is now gm-tool continue-setup (native/components/tool/continue_setup.cpp), so gm keeps no JavaScript outside the runner.
@@ -1641,3 +1645,7 @@ Superseded: the embedded txiki.js runtime (2026-11-10) is removed; the code runn
 - Cost, measured on the spike: env creation 0.6 ms, bootstrap 100 to 145 ms per run (the old runtime was pre-created), release 9 ms; resident memory flat over 20 runs. Four concurrent envs need creation and bootstrap serialized, and the process-wide CLI init must not run (AGENTS.md, edge.js).
 - Windows (decided 2026-11-28 by the dispatcher: build edge.js for MSVC if its CMake supports it, otherwise keep the answer and record why): kept off. edge.js's own CI (.github/workflows/test-and-build.yml) has Linux and macOS jobs only, its README lists Windows under 0.x production readiness, 19 of its source files carry _WIN32 branches that no CI builds, and this host has no MSVC toolchain, so a Windows build cannot be tried here and CI cannot be trusted to be the first try. The MSVC build sets GMNEW_EDGEJS off and run_code answers "run_code needs edge.js, which this platform build does not carry". The browser build of run_code is gone with the vendor tree; stage 3 of the spec replaces it.
 - Changes that break callers (pre-alpha, owner-approved): a body is now (gm, require, data), the third parameter tjs is gone; node: builtins, process, fetch and worker_threads are available to a body, and the old refusal text for node: imports is gone; process.exit(n) ends the body and requests exit code n like process.exitCode; a body pays 100 to 145 ms of bootstrap; a relative or bare import in an ESM body resolves through Node's loader from a module file under the project's .gm/run-code; the freddie parity probe (tools/phase-b/parity-body.js, rpc-until.py, parity-verdict.py) is dropped for check-run-code-edge, and freddie runs its own parity on edge.
+
+## read_file inside run_code is not cut by the server (2026-12-22)
+
+Decision: a read_file result that a body receives is whole. The server no longer cuts it to 4500 and 1500 characters with a hint (kBoundedVerbs and bounded_output are removed; run_shell and run_code replies were never bounded there). A chars page holds up to 30000 characters (marker.hpp kReadPageChars), and a whole read returns any file up to 1048576 bytes. Witness: check-read-page-size.
