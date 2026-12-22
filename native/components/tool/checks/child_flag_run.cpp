@@ -18,6 +18,11 @@ fs::path run_directory_of(const fs::path& sandbox) {
     return {};
 }
 
+double step_of(const json::Value& reply) {
+    const double step = support::number_at(reply, "step");
+    return step >= 0 ? step : support::number_at(reply, "steps");
+}
+
 std::string connection_of(const fs::path& run_dir) {
     std::string id = support::read_text(run_dir / "owner");
     while (!id.empty() && (id.back() == '\n' || id.back() == '\r' || id.back() == ' ')) id.pop_back();
@@ -51,7 +56,7 @@ CheckResult check_child_flag_run(const std::string& binary) {
                 const std::string run_id = run_dir.filename().string();
                 const std::string owner_id = connection_of(run_dir);
                 const json::Value before = tool_json(owner, "next_context", json::Object{});
-                const double step_before = support::number_at(before, "step");
+                const double step_before = step_of(before);
                 Session subagent = subagent_worker(binary, workspace, sandbox, run_dir, owner_id);
                 if (!subagent.started()) {
                     result.failures.push_back("the subagent gm worker did not start on run " + run_id);
@@ -63,7 +68,7 @@ CheckResult check_child_flag_run(const std::string& binary) {
                         result.failures.push_back("a subagent sharing the owner's connection called next_context without child:true and was given a step on the parent run " + run_id + ": " + json::dump(reply).substr(0, 300));
                     }
                     const json::Value after = tool_json(owner, "next_context", json::Object{});
-                    const double step_after = support::number_at(after, "step");
+                    const double step_after = step_of(after);
                     if (step_after != step_before + 1) {
                         result.failures.push_back("the owner's step moved from " + std::to_string(step_before) + " to " + std::to_string(step_after) + " across the subagent's next_context; expected one owner step (" + json::dump(after).substr(0, 300) + ")");
                     }
