@@ -76,7 +76,7 @@ These are the rules of every run. next_context returns them with each step, and 
 
 ## Run mechanics
 
-- **next_context** opens the run and reports what changed. Its `pending` lists the events that need you, each once, with an id; delivery clears an event. A call with nothing new answers `unchanged: true`. With `waitMs` (at most 60000) it holds until an event arrives or the wait times out, then answers; wait with that one call, not with a loop of zero-wait calls.
+- **next_context** opens the run and reports what changed. Its `pending` lists the events that need you, each once, with an id; delivery clears an event. A call with nothing new answers `unchanged: true`. With `waitMs` (at most 60000) it holds until an event arrives or the wait times out, then answers; wait with that one call, not with a loop of zero-wait calls. After the run's first step, pass `owner: true` when this session opened the run and `child: true` when you are a subagent: Claude Code runs both on one connection, so a call there with neither is refused and takes no step.
 - **run_code** runs a JavaScript body in the project. Each verb is `gm.<verb>(args)`, and `gm.verbs()` lists them with their schemas. A failed verb returns `{ ok: false, error }` and does not stop the body; wrap a step that may throw in `gm.try(fn)`. A body still running at its budget becomes a background run: the call returns its job id at once, and its end arrives as an event. The budget is timeoutMs (100 seconds by default, with no maximum; the foreground wait never exceeds 100 seconds, so the call returns before the 120-second call limit). Its value comes from `gm.job_status({ job, waitMs })` with that id; each call waits for the waitMs it is given.
 - **Jobs.** `gm.job_start({ job, command, timeoutMs })` starts one; a job name is letters, digits, `_` and `-`, up to 64 characters. `gm.job_status({ job, waitMs, tail })` waits for the waitMs it is given, with no ceiling, and returns state, exitCode and the tail; `gm.job_status({ pid, waitMs })` waits for a process gm did not start; `gm.job_stop({ job })` kills one. A shell pipeline's exit status is its last command's unless `set -o pipefail` is set, so read the test's own result line.
 - **Long output.** Inside run_code a gm.read_file result is not cut: a page holds up to 30000 characters, and a larger file is read in pages with offset and limit. A text reply over 6000 characters, or a structured reply over 20000, carries outputPath, which holds the whole text. Page it with `gm.read_file({ path, offset, limit })` until `truncated` is false. A logged field pages with `gm.query_log({ seq, field, offset, limit, unit: 'chars' })`.
@@ -92,7 +92,7 @@ Keep a wait running while the run is open: the `waitCommand` from next_context, 
 
 ## Compaction
 
-After a compaction, call `next_context({ full: true })` at once and follow the rules it returns. Use `gm.query_log` for any event the summary does not state exactly. A reply with `rulesNotice`, or next_context with `rulesPending`, means read this skill again; that read clears it.
+After a compaction, call `next_context({ full: true, owner: true })` at once (a subagent: `next_context({ child: true })`) and follow the rules it returns. Use `gm.query_log` for any event the summary does not state exactly. A reply with `rulesNotice`, or next_context with `rulesPending`, means read this skill again; that read clears it.
 
 ## Task text
 
@@ -108,7 +108,7 @@ Each project root has its own browser and profile. Each run has its own tab cont
 
 ## Child sessions
 
-Hand off a piece of work that can be done apart from this run. A separate session has its own run, and its witness comes from `node src/cli.mjs query --dir "<child workspace>/runs/<child run>" --js "..."`, read through gm.run_shell. A subagent on this connection calls `next_context({ child: true, run })` at the start of each step, does its file work through run_code, does not send finish, and passes no task. Children share the workspace, so do not branch or use worktrees. A child's model is set in the project's configuration and applied at launch, not chosen inside the conversation, so a relaunch keeps it. When they finish, run the check the task names once over the whole result.
+Hand off a piece of work that can be done apart from this run. A separate session has its own run, and its witness comes from `node src/cli.mjs query --dir "<child workspace>/runs/<child run>" --js "..."`, read through gm.run_shell. A subagent on this connection calls `next_context({ child: true, run })` at the start of each step (after the run has ended, the same call opens the successor run, so its run_code keeps working), does its file work through run_code, does not send finish, and passes no task. Children share the workspace, so do not branch or use worktrees. A child's model is set in the project's configuration and applied at launch, not chosen inside the conversation, so a relaunch keeps it. When they finish, run the check the task names once over the whole result.
 
 ## Fan-out
 
