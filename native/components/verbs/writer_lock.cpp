@@ -1,7 +1,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
-#include <csignal>
+#include <cstdio>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -11,9 +11,13 @@
 #include <string_view>
 #include <vector>
 
-#include <fcntl.h>
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <csignal>
 #include <sys/types.h>
 #include <unistd.h>
+#endif
 
 #include "core_internal.hpp"
 
@@ -82,6 +86,23 @@ std::optional<json::Value> repo_relative(const json::Value& item, std::string& o
     return std::nullopt;
 }
 
+long own_pid() {
+#ifdef _WIN32
+    return static_cast<long>(_getpid());
+#else
+    return static_cast<long>(getpid());
+#endif
+}
+
+bool process_gone(double pid) {
+#ifdef _WIN32
+    (void)pid;
+    return false;
+#else
+    return ::kill(static_cast<pid_t>(pid), 0) == -1 && errno == ESRCH;
+#endif
+}
+
 bool is_stale(const fs::path& file, const json::Value& record) {
     std::error_code ec;
     const auto written = fs::last_write_time(file, ec);
@@ -90,7 +111,7 @@ bool is_stale(const fs::path& file, const json::Value& record) {
     if (age.count() > kStaleSeconds) return true;
     const json::Value* pid = record.find("pid");
     if (pid == nullptr || !is_whole_number(pid) || pid->as_number() < 1) return true;
-    return ::kill(static_cast<pid_t>(pid->as_number()), 0) == -1 && errno == ESRCH;
+    return process_gone(pid->as_number());
 }
 
 std::vector<Entry> scan(const fs::path& dir) {
@@ -113,13 +134,12 @@ std::vector<Entry> scan(const fs::path& dir) {
 
 bool write_lock(const fs::path& file, const std::string& body, std::vector<fs::path>& created) {
     const bool exists = fs::exists(file);
-    const int flags = exists ? (O_WRONLY | O_TRUNC | O_CLOEXEC) : (O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC);
-    const int fd = ::open(file.c_str(), flags, 0644);
-    if (fd < 0) return false;
+    std::FILE* out = std::fopen(file.string().c_str(), exists ? "wb" : "wbx");
+    if (out == nullptr) return false;
     if (!exists) created.push_back(file);
-    const ssize_t written = ::write(fd, body.data(), body.size());
-    ::close(fd);
-    return written == static_cast<ssize_t>(body.size());
+    const std::size_t written = std::fwrite(body.data(), 1, body.size(), out);
+    std::fclose(out);
+    return written == body.size();
 }
 
 void rollback(const std::vector<fs::path>& created) {
@@ -161,7 +181,7 @@ json::Value acquire(const json::Value& args, const fs::path& workspace) {
         }
     }
 
-    const double holder_pid = pid != nullptr ? pid->as_number() : static_cast<double>(::getpid());
+    const double holder_pid = pid != nullptr ? pid->as_number() : static_cast<double>(own_pid());
     const std::string since = iso_now();
     const std::string note = label != nullptr ? label->as_string() : std::string();
     std::vector<fs::path> created;

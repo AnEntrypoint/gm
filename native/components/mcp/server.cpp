@@ -91,7 +91,8 @@ constexpr const char* kServerTitle = "gm run worker";
 constexpr const char* kGmSkillUri = "skill://gm/SKILL.md";
 constexpr int kStepStartRule = 2;
 constexpr std::size_t kReplyMemory = 256;
-constexpr std::size_t kOutputCap = 6000;
+constexpr std::size_t kOutputCap = 20000;
+constexpr std::size_t kTextOutputCap = 6000;
 constexpr std::size_t kOutputPage = 20000;
 constexpr std::size_t kInlineValueChars = 2000;
 
@@ -123,8 +124,8 @@ std::string utf8_head(const std::string& text, std::size_t bytes) {
     return text.substr(0, cut);
 }
 
-void add_cut_run(json::Value& reply, const std::string& text, std::size_t length, const fs::path& run_dir, const char* key) {
-    if (length <= kOutputCap) {
+void add_cut_run(json::Value& reply, const std::string& text, std::size_t length, const fs::path& run_dir, const char* key, std::size_t cap) {
+    if (length <= cap) {
         reply.set(key, text);
         reply.set("truncated", false);
         reply.set("complete", true);
@@ -132,7 +133,7 @@ void add_cut_run(json::Value& reply, const std::string& text, std::size_t length
     }
     const OutputArtifact artifact = store_artifact(text, run_dir, "run_code");
     const std::string clean = redact_secrets(text);
-    const std::string page = utf8_head(clean, kOutputCap);
+    const std::string page = utf8_head(clean, cap);
     const std::size_t shown = gm::utf16_length(page);
     const std::size_t total = gm::utf16_length(clean);
     const std::string path_json = json::dump(json::Value(artifact.path));
@@ -1771,7 +1772,7 @@ struct Server::State {
                 std::string text = json::dump(*job->value);
                 std::size_t length = gm::utf16_length(text);
                 json::Value settled(json::Object{});
-                add_cut_run(settled, text, length, s().log->dir(), "value");
+                add_cut_run(settled, text, length, s().log->dir(), "value", kOutputCap);
                 settle_locked(*job, "exited", std::move(settled));
             } else if (job->controls && job->error.find("JavaScript deadline") != std::string::npos &&
                        static_cast<std::uint64_t>(job->controls->js_budget.count()) == options.job_lifetime_ms.value_or(0)) {
@@ -4060,11 +4061,12 @@ Value Server::State::run_code(const Value& args) {
                 std::size_t length = gm::utf16_length(text);
                 json::Value result(json::Object{});
                 result.set("ok", true);
-                if ((delivered.is_object() || delivered.is_array() || delivered.is_string()) && length <= kOutputCap) {
+                const std::size_t cap = delivered.is_string() ? kTextOutputCap : kOutputCap;
+                if ((delivered.is_object() || delivered.is_array() || delivered.is_string()) && length <= cap) {
                     result.set("output", delivered);
                     result.set("truncated", false);
                 } else {
-                    add_cut_run(result, text, length, s().log->dir(), "output");
+                    add_cut_run(result, text, length, s().log->dir(), "output", cap);
                 }
                 result.set("loads", array());
                 return with_seq(std::move(result));

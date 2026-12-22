@@ -1633,9 +1633,9 @@ Caveats, recorded: adoption trusts kill(pid, 0), so a pid reused by another proc
 
 Superseded: the embedded txiki.js runtime (2026-11-10) is removed; the code runner is edge.js, pinned in tools/edgejs/pins.json (specs/txiki-removal.md stage 5).
 
-## run_code reply cap is 6000 characters (2026-12-22)
+## run_code reply cap for text is 6000 characters (2026-12-22)
 
-Decision: a run_code reply holds at most 6000 characters inline (kOutputCap in native/components/mcp/server.cpp). A longer string or value is cut to its first 6000 characters, marked truncated, and outputPath holds all of it. Reason: a run_code reply goes into the model's context, so a body that returns a large file must not flood it; the caller pages the rest with gm.read_file. kOutputPage (20000) still bounds job_status and job tail pages, which are not run_code replies.
+Decision: a run_code reply whose result is a string holds at most 6000 characters inline (kTextOutputCap in native/components/mcp/server.cpp); a structured result (object or array) keeps 20000 (kOutputCap). A longer result is cut to its first part, marked truncated, and outputPath holds all of it. Reason: a body that returns file text must not flood the model's context, so the caller pages the rest with gm.read_file. Job values and job_status pages keep 20000 (kOutputCap and kOutputPage), since they are not run_code replies.
 
 ## run_code on edge.js (2026-11-28)
 
