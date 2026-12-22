@@ -231,7 +231,8 @@ const std::string kNextContextDescription =
     "full: true returns every field anyway. A reply lists in same the volatile fields (tabs, waitCommand, query, witness, prefixSha, total, rules, task) that equal the last reply, and their last values stand. query_log reaches every event. waitMs, when set, holds this call until an event is pending "
     "or that many milliseconds pass, at most 60000. A hold that passes with nothing pending takes no step and "
     "returns progress. child: true makes the call a read by a subagent on this "
-    "connection: it takes no step, claims no pending event, and its reply has role child and the owning run. run, "
+    "connection: it takes no step, claims no pending event, and its reply has role child and the owning run; after the run has ended it opens the successor run. On a host that runs subagents on the session's own "
+    "connection (Claude Code), every call after the run's first step says who makes it: owner: true from the session that opened the run, child: true from a subagent; a call with neither is refused and takes no step. run, "
     "with child, names that owning run, and another run is refused. compactChildren defaults to true and summarizes child run_code "
     "and code-call generations into counts with a seq range and a gm.query_log note; pass compactChildren: false to replay them in full. While pending, parent-action, "
     "job, row and recovery events stay full; the default feed is unchanged. task, when set, replaces the run's "
@@ -574,6 +575,17 @@ std::string handover_line(const std::string& reason) {
     return "gm build changed from " + from + " to " + to + "; this session now runs " + to + ", and its run carries over";
 }
 
+bool flag_true(const Value& args, std::string_view key) {
+    const Value* value = args.find(key);
+    return value != nullptr && value->is_bool() && value->as_bool();
+}
+
+bool host_shares_connection_with_subagents(const Value* meta) {
+    if (meta == nullptr || !meta->is_object()) return false;
+    const auto& members = meta->as_object();
+    return std::any_of(members.begin(), members.end(), [](const json::Member& member) { return member.first.starts_with("claudecode/"); });
+}
+
 Value trace_of(const Value* meta) {
     Value out = object();
     if (meta == nullptr) return out;
@@ -681,6 +693,7 @@ struct Server::State {
         bool created = false;
         bool child_seen = false;
         bool child_reading = false;
+        std::string successor_of;
         std::string child_task;
         int step_calls = 0;
         std::uint64_t single_verb_bodies = 0;
@@ -1276,6 +1289,7 @@ struct Server::State {
         auto opened = open_run(*fresh, next_dir, task);
         if (!opened) throw std::runtime_error(opened.error());
         fresh->created = true;
+        fresh->successor_of = s().run_id;
         set_owner(next_dir, me);
         set_owner(s().run_dir, me);
         set_successor(s().run_dir, next_dir);
@@ -1481,12 +1495,13 @@ struct Server::State {
     }
 
     Value child_context(const Value& args) {
-        if (!s().run_started) {
+        if (!s().run_started && s().successor_of.empty()) {
             return refuse("child_context", args,
                           "no step has started on this connection; the session that owns the run calls next_context first");
         }
         const Value* run = args.find("run");
-        if (run != nullptr && !(run->is_string() && run->as_string() == s().run_id)) {
+        const bool names_this_run = run != nullptr && run->is_string() && (run->as_string() == s().run_id || (!s().successor_of.empty() && run->as_string() == s().successor_of));
+        if (run != nullptr && !names_this_run) {
             return refuse("child_context", args, "this connection's run is " + s().run_id + ", not " + text_or_undefined(run));
         }
         const Value* task_arg = args.find("task");
@@ -1498,6 +1513,7 @@ struct Server::State {
         }
         s().child_seen = true;
         s().child_reading = true;
+        s().run_started = true;
         if (s().finished_at_boot) {
             s().finished_at_boot = false;
             s().ended.reset();
@@ -2765,16 +2781,21 @@ struct Server::State {
     }
 
     std::string owner_restart_text() {
-        return "an owner restarted after the run finished has no child access: this connection was started without --child yes, so next_context({ child: true }) is refused; a child worker started with --child yes can read the ended run";
+        return "an owner restarted after the run finished has no child access: this connection was started without --child yes, so next_context({ child: true }) is refused; a child worker started with --child yes can read the ended run, and next_context({}) opens a new run";
     }
 
-    Value invoke(const std::string& name, const Value& args) {
+    std::string undeclared_caller_text() {
+        return "this host runs subagents on the session's own connection, so once run " + s().run_id + " has started a next_context call says who makes it. The session that opened the run repeats the call with owner: true; a subagent calls next_context({ child: true, run: \"" + s().run_id + "\" }). No step was taken and no event was delivered";
+    }
+
+    Value invoke(const std::string& name, const Value& args, bool shared_connection) {
         const bool next = name == "next_context";
-        const bool child_asked = next && args.find("child") && args.find("child")->is_bool() && args.find("child")->as_bool();
+        const bool child_asked = next && flag_true(args, "child");
         const bool child = child_asked && options.child;
         if (next && options.child && !child_asked) return refuse(name, args, child_connection_text());
         if (next && !options.child && child_asked && s().finished_at_boot) return refuse(name, args, owner_restart_text());
         if (s().ended && !(child && s().finished_at_boot)) return refuse(name, args, ended_reason(child));
+        if (next && shared_connection && s().run_started && !child_asked && args.find("run") == nullptr && !flag_true(args, "owner")) return refuse(name, args, undeclared_caller_text());
         if (name == "run_code") return run_code(args);
         if (name == "next_context") return child_asked || args.find("run") != nullptr ? child_context(args) : next_context(args);
         if (name == "task_set") return task_set(args);
@@ -2893,7 +2914,7 @@ struct Server::State {
             if (token != nullptr && (token->is_string() || token->is_number())) ticker.emplace(*this, *token);
         }
         const std::uint64_t verb_calls_before = body_verb_calls.load();
-        Value out = gated ? object().set("ok", false).set("error", skill_refusal_) : invoke(name, args);
+        Value out = gated ? object().set("ok", false).set("error", skill_refusal_) : invoke(name, args, host_shares_connection_with_subagents(params->find("_meta")));
         if (name == "run_code" && !gated) note_body_shape(out, body_verb_calls.load() - verb_calls_before);
         ticker.reset();
         std::optional<std::uint64_t> seq;
@@ -3609,7 +3630,7 @@ struct Server::State {
         return method && method->is_string() && method->as_string() == name;
     }
 
-    bool is_next_context_call(std::string_view line) {
+    bool opens_next_run(std::string_view line) {
         auto parsed = json::parse(line);
         if (!parsed) return false;
         const Value* method = parsed->find("method");
@@ -3617,9 +3638,12 @@ struct Server::State {
         if (!method || method->as_string() != "tools/call" || !params) return false;
         const Value* name = params->find("name");
         const Value* args = params->find("arguments");
-        const Value* child = args ? args->find("child") : nullptr;
+        if (!name || name->as_string() != "next_context") return false;
+        const bool child = args != nullptr && args->is_object() && flag_true(*args, "child");
         const Value* run = args ? args->find("run") : nullptr;
-        return name && name->as_string() == "next_context" && !(child && child->is_bool() && child->as_bool()) && run == nullptr;
+        if (!child) return run == nullptr;
+        const bool names_ended_run = run == nullptr || (run->is_string() && run->as_string() == s().run_id);
+        return names_ended_run && !s().finished_at_boot && !options.child;
     }
 
     bool has_stored_next_context_reply(std::string_view line) {
@@ -3718,7 +3742,7 @@ struct Server::State {
             if (parsed && parsed->find("id")) emit(json::dump(error_reply(*parsed->find("id"), -32603, text)));
         };
         try {
-            if (s().ended && is_next_context_call(line) && !has_stored_next_context_reply(line) && reopen()) {
+            if (s().ended && opens_next_run(line) && !has_stored_next_context_reply(line) && reopen()) {
                 notify(object().set("jsonrpc", "2.0").set("method", "notifications/resources/list_changed"));
             }
             auto reply = handle_line(line);
