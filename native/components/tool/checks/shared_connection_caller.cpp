@@ -2,7 +2,10 @@
 #include "support.hpp"
 
 #include <filesystem>
+#include <string>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 namespace gm::tool {
 
@@ -56,7 +59,17 @@ CheckResult check_shared_connection_caller(const std::string& binary) {
             const json::Value other_host = tool_json(session, "next_context", json::Object{{"full", true}});
             expect(support::flag(other_host, "ok", true) && steps_taken(other_host) == 3, "a call without the shared-connection metadata no longer steps the run: " + shown(other_host));
 
-            const json::Value finished = host_call(session, "finish", json::Object{{"witness", "the owner's step was step 2"}});
+            const json::Value claims_both = host_call(session, "next_context", json::Object{{"child", true}, {"owner", true}, {"task", "a task from a subagent"}});
+            expect(support::flag(claims_both, "refused", true), "a call that claims to be both owner and child replaced the run's task: " + shown(claims_both));
+
+            for (const auto& [caller, args] : std::vector<std::pair<std::string, json::Value>>{{"no caller", json::Object{{"witness", "from a subagent"}}}, {"child: true", json::Object{{"witness", "from a subagent"}, {"child", true}}}, {"child: true and owner: true", json::Object{{"witness", "from a subagent"}, {"child", true}, {"owner", true}}}}) {
+                const json::Value ended = host_call(session, "finish", args);
+                expect(support::flag(ended, "refused", true) && support::contains(support::text_of(ended, "error"), "owner: true"), "a finish with " + caller + " ended the run on a shared connection, or its refusal does not name owner: true: " + shown(ended));
+            }
+            const json::Value still_open = host_call(session, "next_context", json::Object{{"owner", true}, {"full", true}});
+            expect(support::text_of(still_open, "run") == run && steps_taken(still_open) == 4, "the refused calls ended or moved the run: " + shown(still_open));
+
+            const json::Value finished = host_call(session, "finish", json::Object{{"witness", "the owner's step was step 2"}, {"owner", true}});
             expect(support::flag(finished, "ok", true), "the owner's finish was refused: " + shown(finished));
 
             const json::Value child_after = host_call(session, "next_context", json::Object{{"child", true}, {"run", run}});
@@ -71,7 +84,7 @@ CheckResult check_shared_connection_caller(const std::string& binary) {
     std::error_code ec;
     fs::remove_all(sandbox, ec);
     if (!started) return result;
-    result.summary = "on a connection a host shares with its subagents, a next_context that names no caller is refused without a step, child: true reads, owner: true steps, and after finish child: true opens the successor run where the subagent's run_code works";
+    result.summary = "on a connection a host shares with its subagents, a next_context that names no caller is refused without a step, child: true reads, owner: true steps, a finish without owner: true or with child: true leaves the run open, and after the owner's finish child: true opens the successor run where the subagent's run_code works";
     return result;
 }
 
