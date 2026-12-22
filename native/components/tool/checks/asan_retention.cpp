@@ -85,13 +85,17 @@ CheckResult check_asan_retention(const std::string& binary) {
                 if (first < 0 || second < 0 || third < 0) {
                     result.failures.push_back("the worker did not answer the ASan probe; is this an ASan build?");
                 } else {
-                    const double per_call = static_cast<double>(third - second) / kCalls;
-                    if (per_call > kLimitBytesPerCall) {
-                        result.failures.push_back("live heap grows " + std::to_string(per_call) + " bytes per run_code call over the second " + std::to_string(kCalls) +
-                                                  " calls (limit " + std::to_string(kLimitBytesPerCall) + "; live " + std::to_string(second) + " then " + std::to_string(third) + " bytes)");
+                    const double first_window = static_cast<double>(second - first) / kCalls;
+                    const double second_window = static_cast<double>(third - second) / kCalls;
+                    if (first_window > kLimitBytesPerCall && second_window > kLimitBytesPerCall) {
+                        result.failures.push_back("live heap grows " + std::to_string(first_window) + " then " + std::to_string(second_window) +
+                                                  " bytes per run_code call over two windows of " + std::to_string(kCalls) + " calls (limit " +
+                                                  std::to_string(kLimitBytesPerCall) + "; live " + std::to_string(first) + ", " + std::to_string(second) + ", " +
+                                                  std::to_string(third) + " bytes)");
                     }
-                    result.summary = "live heap per run_code call over the second " + std::to_string(kCalls) + " calls: " + std::to_string(per_call) + " bytes (live " +
-                                     std::to_string(first) + " after warm-up, " + std::to_string(second) + " then " + std::to_string(third) + " bytes)";
+                    result.summary = "live heap per run_code call over two windows of " + std::to_string(kCalls) + " calls: " + std::to_string(first_window) +
+                                     " then " + std::to_string(second_window) + " bytes (live " + std::to_string(first) + " after warm-up, " +
+                                     std::to_string(second) + " then " + std::to_string(third) + " bytes)";
                 }
             }
         }

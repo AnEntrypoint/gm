@@ -1,5 +1,6 @@
 #include "gm/proc.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -37,6 +38,31 @@ RunOptions plain_options(const std::filesystem::path& cwd, std::string_view stdi
     options.cwd = cwd;
     options.stdin_text = stdin_text;
     options.timeout_ms = timeout_ms;
+    return options;
+}
+
+using Overrides = std::vector<std::pair<std::string, std::string>>;
+
+std::vector<std::string> environment_with(const Overrides& overrides) {
+    std::vector<std::string> entries;
+#if defined(_WIN32)
+    char** current = _environ;
+#else
+    char** current = environ;
+#endif
+    for (char** entry = current; entry != nullptr && *entry != nullptr; ++entry) {
+        std::string text = *entry;
+        const std::string key = text.substr(0, text.find('='));
+        const bool replaced = std::any_of(overrides.begin(), overrides.end(), [&](const auto& o) { return o.first == key; });
+        if (!replaced) entries.push_back(std::move(text));
+    }
+    for (const auto& [key, value] : overrides) entries.push_back(key + "=" + value);
+    return entries;
+}
+
+RunOptions shell_options(const std::filesystem::path& cwd, std::uint64_t timeout_ms, const Overrides& env) {
+    RunOptions options = plain_options(cwd, {}, timeout_ms);
+    if (!env.empty()) options.env = environment_with(env);
     return options;
 }
 
@@ -470,9 +496,9 @@ Outcome run(const std::vector<std::string>& argv, const std::filesystem::path& c
     return run_impl(argv, plain_options(cwd, stdin_text, timeout_ms), false);
 }
 
-Outcome shell(std::string_view command, const std::filesystem::path& cwd, std::uint64_t timeout_ms) {
+Outcome shell(std::string_view command, const std::filesystem::path& cwd, std::uint64_t timeout_ms, const std::vector<std::pair<std::string, std::string>>& env) {
     const std::string sh = std::filesystem::exists("/bin/bash") ? "/bin/bash" : "/bin/sh";
-    Outcome outcome = run_impl({sh, "-c", std::string(command)}, plain_options(cwd, {}, timeout_ms), true);
+    Outcome outcome = run_impl({sh, "-c", std::string(command)}, shell_options(cwd, timeout_ms, env), true);
     outcome.launcher = sh;
     return outcome;
 }
@@ -654,13 +680,13 @@ std::string git_bash() {
     return {};
 }
 
-Outcome shell(std::string_view command, const std::filesystem::path& cwd, std::uint64_t timeout_ms) {
+Outcome shell(std::string_view command, const std::filesystem::path& cwd, std::uint64_t timeout_ms, const std::vector<std::pair<std::string, std::string>>& env) {
     const std::string text(command);
     const std::string bash = git_bash();
     const bool use_cmd = needs_cmd(command) || bash.empty();
     Outcome outcome = use_cmd
-        ? run_windows({"cmd.exe"}, plain_options(cwd, {}, timeout_ms), true, "cmd.exe /d /s /c \"" + text + "\"")
-        : run_windows({bash, "-c", text}, plain_options(cwd, {}, timeout_ms), true);
+        ? run_windows({"cmd.exe"}, shell_options(cwd, timeout_ms, env), true, "cmd.exe /d /s /c \"" + text + "\"")
+        : run_windows({bash, "-c", text}, shell_options(cwd, timeout_ms, env), true);
     outcome.launcher = use_cmd ? "cmd" : bash;
     return outcome;
 }

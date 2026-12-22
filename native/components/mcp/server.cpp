@@ -91,7 +91,7 @@ constexpr const char* kServerTitle = "gm run worker";
 constexpr const char* kGmSkillUri = "skill://gm/SKILL.md";
 constexpr int kStepStartRule = 2;
 constexpr std::size_t kReplyMemory = 256;
-constexpr std::size_t kOutputCap = 20000;
+constexpr std::size_t kOutputCap = 6000;
 constexpr std::size_t kOutputPage = 20000;
 constexpr std::size_t kInlineValueChars = 2000;
 
@@ -132,7 +132,7 @@ void add_cut_run(json::Value& reply, const std::string& text, std::size_t length
     }
     const OutputArtifact artifact = store_artifact(text, run_dir, "run_code");
     const std::string clean = redact_secrets(text);
-    const std::string page = utf8_head(clean, kOutputPage);
+    const std::string page = utf8_head(clean, kOutputCap);
     const std::size_t shown = gm::utf16_length(page);
     const std::size_t total = gm::utf16_length(clean);
     const std::string path_json = json::dump(json::Value(artifact.path));
@@ -335,7 +335,7 @@ Value cacheable(Value result, double ttl_ms) {
 
 const std::vector<std::string>& node_verb_order() {
     static const std::vector<std::string> order = {
-        "read_file",   "write_file",    "edit_file",   "stat_file",    "list_dir",       "find",          "fs_op",          "run_shell",   "job_start",
+        "read_file",   "write_file",    "edit_file",   "stat_file",    "list_dir",       "find",          "fs_op",          "writer_lock",   "writer_unlock",   "run_shell",   "job_start",
         "job_status",  "job_stop",      "query_log",   "search",       "wiki_search",    "grep",        "wiki_write",
         "review_packet", "review_record", "review_join", "fetch",      "callers",        "impact",      "git_status",
         "git_state",
@@ -677,6 +677,7 @@ struct Server::State {
         bool owner_seen = false;
         bool created = false;
         bool child_seen = false;
+        bool child_reading = false;
         std::string child_task;
         int step_calls = 0;
         std::uint64_t single_verb_bodies = 0;
@@ -1492,6 +1493,7 @@ struct Server::State {
             return refuse("child_context", args, "a task replacement after the first step needs owner:true; retry with next_context({ child: true, run: \"<run id>\", task: \"<new task>\", owner: true })");
         }
         s().child_seen = true;
+        s().child_reading = true;
         return act(
             "child_context", args,
             [&, corrected](std::uint64_t) {
@@ -2186,7 +2188,7 @@ struct Server::State {
             const std::uint64_t streak = s().single_verb_bodies;
             if (verb_calls_made == 1 && (streak == kSingleVerbBodiesBeforeNotice || (streak > 0 && streak % kSingleVerbNoticeEvery == 0))) out.set("batchNotice", kBatchNotice);
         }
-        if (!s().ended && has_pending(s().run_dir)) out.set("pendingEvents", true);
+        if (!s().ended && !s().child_reading && has_pending(s().run_dir)) out.set("pendingEvents", true);
     }
 
     std::optional<std::string> rules_change(const std::string& rules) {
@@ -2473,6 +2475,7 @@ struct Server::State {
                 s().steps += 1;
                 s().run_started = true;
                 s().owner_seen = true;
+                s().child_reading = false;
                 s().step_calls = 0;
                 Value reply = context(s().steps, compact_children, wait_ms > 0);
                 clear_rule(kStepStartRule);
@@ -3737,58 +3740,9 @@ struct Server::State {
 
 namespace {
 
-constexpr std::size_t kInlineHeadChars = 4500;
-constexpr std::size_t kInlineTailChars = 1500;
-const std::set<std::string> kBoundedVerbs = {"read_file"};
-
 bool flag_set(const Value& args, const char* key) {
     const Value* value = args.find(key);
     return value != nullptr && value->is_bool() && value->as_bool();
-}
-
-struct ShownPart {
-    std::string body;
-    std::size_t next;
-};
-
-ShownPart shown_part(const std::string& text) {
-    const std::size_t total = gm::utf16_length(text);
-    const std::string head = js_prefix(text, kInlineHeadChars);
-    const std::string tail = text.substr(js_prefix(text, total - kInlineTailChars).size());
-    return {head + "\n" + std::string(gm::marker::kCutHere) + "\n" + tail, gm::utf16_length(head)};
-}
-
-Value bounded_output(Value result, const Value& args, const fs::path& run_dir, const std::string& name) {
-    const Value* output = result.find("output");
-    const Value* target = args.find("path");
-    const bool skill_file = name == "read_file" && target != nullptr && target->is_string() && target->as_string().rfind("skill://", 0) == 0;
-    if (flag_set(args, "full") || skill_file || output == nullptr || !output->is_string()) return result;
-    const std::string text = output->as_string();
-    if (name == "run_code" && text.find(gm::marker::kCutMarker) != std::string::npos) return result;
-    const std::size_t total = gm::utf16_length(text);
-    if (total <= gm::marker::kInlineChars) return result;
-    std::string path;
-    const Value* existing = result.find("outputPath");
-    if (existing != nullptr && existing->is_string()) path = existing->as_string();
-    else path = store_artifact(text, run_dir, name).path;
-    const std::string safe = gm::marker::escape_content(text);
-    const ShownPart part = shown_part(safe);
-    const std::size_t shown = gm::utf16_length(part.body);
-    const std::size_t safe_total = gm::utf16_length(safe);
-    const std::size_t omitted = safe_total > shown ? safe_total - shown : 0;
-    const std::string cut = gm::marker::cut_line(omitted, path);
-    const std::string body = part.body;
-    result.set("output", cut + "\n" + body);
-    result.set("truncated", true);
-    result.set("complete", false);
-    result.set("outputPath", path);
-    result.set("totalChars", static_cast<double>(total));
-    result.set("omittedChars", static_cast<double>(omitted));
-    const bool whole_read = name == "read_file" && args.find("offset") == nullptr && args.find("limit") == nullptr;
-    result.set("hint", whole_read ? std::string("this reply is cut at 12000 characters in band: page the file with read_file offset and limit, lines by default or unit chars, each page at most 12000 characters") : std::string("this reply is cut; the same call with full: true returns the whole text in one reply, and outputPath holds it"));
-    result.set("lines", static_cast<double>(split_lines(text).size()));
-    result.set("next", static_cast<double>(part.next));
-    return result;
 }
 
 constexpr std::size_t kReadMarkLimit = 512;
@@ -3818,12 +3772,6 @@ std::optional<FileStamp> file_stamp(const fs::path& target) {
 std::optional<FileStamp> read_stamp(const Value& args, const fs::path& workspace) {
     const std::optional<fs::path> target = read_target(args, workspace);
     return target ? file_stamp(*target) : std::nullopt;
-}
-
-Value body_call(VerbTable& verbs, const std::string& name, const Value& args, Server::State::Session& owner) {
-    Value result = verbs.call(name, args);
-    if (kBoundedVerbs.contains(name)) result = bounded_output(std::move(result), args, owner.run_dir, name);
-    return result;
 }
 
 class LoggedVerbs : public VerbTable {
@@ -3884,7 +3832,7 @@ public:
             } else {
                 const std::optional<FileStamp> stamp = name == "read_file" ? read_stamp(args, state_.options.workspace) : std::nullopt;
                 const bool quiet_before = stamp.has_value() && !state_.shell_jobs_open();
-                result = body_call(state_.verbs, name, args, owner);
+                result = state_.verbs.call(name, args);
                 if (stamp && quiet_before && is_ok(result) && !state_.shell_jobs_open()) {
                     const Value* output = result.find("output");
                     if (output != nullptr && output->is_string()) {
