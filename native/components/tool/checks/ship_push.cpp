@@ -151,12 +151,12 @@ CheckResult check_ship_push(const std::string& binary) {
     const fs::path fake_bin = sandbox / "fake-gh";
     fs::create_directories(fake_bin, ec);
     const fs::path calls = sandbox / "gh-calls";
-    put(fake_bin / "gh", "#!/bin/sh\nif [ \"$1\" = --version ]; then echo gh 0; exit 0; fi\nn=$(cat '" + calls.string() + "' 2>/dev/null || echo 0); n=$((n + 1)); echo $n > '" + calls.string() + "'\nsh '" + (sandbox / "gh-reply.sh").string() + "' $n\n");
+    put(fake_bin / "gh", "#!/bin/sh\nif [ \"$1\" = --version ]; then echo gh 0; exit 0; fi\nn=$(cat '" + calls.string() + "' 2>/dev/null || echo 0); n=$((n + 1)); echo $n > '" + calls.string() + "'\nsh '" + (sandbox / "gh-reply.sh").string() + "' $n \"$@\"\n");
     fs::permissions(fake_bin / "gh", fs::perms::owner_all, fs::perm_options::replace, ec);
     const char* inherited_path = std::getenv("PATH");
     const std::string fake_path = "PATH=" + fake_bin.string() + (inherited_path != nullptr ? ":" + std::string(inherited_path) : std::string());
     auto reply = [&](const std::string& script) {
-        put(sandbox / "gh-reply.sh", script);
+        put(sandbox / "gh-reply.sh", std::string("case \"$*\" in\n*--workflow*) echo '4242 https://github.com/example/gm/actions/runs/4242'; exit 0;;\n*\"run view\"*) echo success; exit 0;;\nesac\n") + script);
         fs::remove(calls, ec);
     };
     auto push_with_ci = [&](const std::vector<std::string>& extra) {

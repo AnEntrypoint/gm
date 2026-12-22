@@ -248,7 +248,7 @@ jobs:
         run: |
           export CCACHE_DIR="$HOME/.cache/ccache" CCACHE_MAXSIZE=4G CCACHE_BASEDIR="$GITHUB_WORKSPACE" CCACHE_NOHASHDIR=1
           cmake --preset asan -B build/asan -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-          cmake --build build/asan --target gm gm-core -j "$(nproc)"
+          cmake --build build/asan --target gm gm-core gm_skills -j "$(nproc)"
       - uses: actions/download-artifact@v4
         with:
           name: build-release

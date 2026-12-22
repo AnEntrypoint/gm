@@ -4,7 +4,8 @@ GATE=${GATE_TICKET:-$(for root in /workspace /config; do [ -f "$root/hyperagent/
 BUILD=${RED_BUILD:-build/rel-edge}
 TIMING="check-idle-cpu check-worker-growth"
 COPY="check-update-checkout check-update-checked check-handover-in-flight check-relay-reexec"
-ASAN="check-asan-retention check-update-lock"
+ASAN="check-asan-retention"
+HOSTED="check-update-lock"
 PLATFORM="check-playwriter-platform"
 SCRATCH=${GM_SCRATCH:-${TMPDIR:-/tmp}/gm-ship}
 mkdir -p "$SCRATCH"
@@ -60,9 +61,9 @@ PW_SOURCE=$(readlink -f "$HOME/.gmnew/pw" 2>/dev/null)
 [ -d "$PW_SOURCE/.git" ] || PW_SOURCE=/workspace/tools/gm/.gmnew/pw
 GATE_TREE=$TREE-timing GATE_EXCLUSIVE=1 part gm-ship-timing bash -o pipefail -c "HOME=$SCRATCH/ship-timing-home GMNEW_PLAYWRITER_SOURCE=$PW_SOURCE $BUILD/native/components/host/gm install --local $BUILD --source . 2>&1 | tee $SCRATCH/ship-timing-install.log || exit 1; HOME=$SCRATCH/ship-timing-home GMNEW_AUTO_UPDATE=0 $BUILD/native/components/tool/gm-tool check $BUILD/native/components/host/gm $TIMING"
 parts_failed=0
-(GATE_TREE=$TREE-asan part gm-ship-asan sh -c "cmake --build build/asan --target gm gm-core -j2 && env -u LD_PRELOAD GMNEW_ASAN_PROBE=1 GM_CHECK_DEADLINE_S=900 $BUILD/native/components/tool/gm-tool check build/asan/native/components/host/gm $ASAN") || { echo "SHIP_PART gm-ship-asan failed"; parts_failed=1; }
+(GATE_TREE=$TREE-asan part gm-ship-asan sh -c "cmake --build build/asan --target gm gm-core gm_skills -j2 && env -u LD_PRELOAD GMNEW_ASAN_PROBE=1 GM_CHECK_DEADLINE_S=900 $BUILD/native/components/tool/gm-tool check build/asan/native/components/host/gm $ASAN") || { echo "SHIP_PART gm-ship-asan failed"; parts_failed=1; }
 for shard in 1 2 3 4 5 6 7 8; do
-  (GM_CHECK_JOBS=${GM_CHECK_JOBS:-$(nproc)} GATE_TREE=$TREE-shard$shard GM_PHASE_B_SHARD=$shard/8 GM_PHASE_B_PLAN="$PWD/tools/phase-b/shard-plan.txt" GM_PHASE_B_ELSEWHERE="$TIMING $COPY $ASAN $PLATFORM" part gm-ship-$shard "$BUILD/native/components/tool/gm-tool" phase-b "$BUILD") || { echo "SHIP_PART gm-ship-$shard failed"; parts_failed=1; }
+  (GM_CHECK_JOBS=${GM_CHECK_JOBS:-$(nproc)} GATE_TREE=$TREE-shard$shard GM_PHASE_B_SHARD=$shard/8 GM_PHASE_B_PLAN="$PWD/tools/phase-b/shard-plan.txt" GM_PHASE_B_ELSEWHERE="$TIMING $COPY $ASAN $PLATFORM $HOSTED" part gm-ship-$shard "$BUILD/native/components/tool/gm-tool" phase-b "$BUILD") || { echo "SHIP_PART gm-ship-$shard failed"; parts_failed=1; }
 done
 [ "$parts_failed" = 0 ] || exit 1
 for shard in 1 2 3 4 5 6 7 8; do
