@@ -1,3 +1,4 @@
+#include "gm/json.hpp"
 #include "gm/tool.hpp"
 
 #include <algorithm>
@@ -7,6 +8,7 @@
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <optional>
 #include <sstream>
 #include <system_error>
 #include <thread>
@@ -28,6 +30,9 @@ constexpr int kPhaseBShards = 8;
 constexpr const char* kCopyOnlyChecks = "check-update-checkout check-update-checked check-handover-in-flight check-relay-reexec";
 constexpr int kRunIdSettleSeconds = 30;
 constexpr std::uintmax_t kMinFreeGb = 4;
+constexpr std::uint64_t kGhTimeoutMs = 120000;
+constexpr const char* kShipWorkflow = "ship.yml";
+constexpr const char* kShipGateJob = "gate";
 
 proc::Outcome run_in(const fs::path& dir, const std::vector<std::string>& argv, std::uint64_t timeout_ms = 0) {
     return proc::run(argv, dir, {}, timeout_ms);
@@ -254,6 +259,62 @@ std::string update_lock_failure(const fs::path& root, const std::string& sha) {
     return "CI: RED on " + sha + ": job update-lock of ship run " + url + " is " + (state.empty() ? std::string("missing") : state) + ", not success";
 }
 
+std::string text_field(const json::Value& value, std::string_view key) {
+    const json::Value* found = value.find(key);
+    return found != nullptr && found->is_string() ? found->as_string() : std::string();
+}
+
+std::string finished_state(const json::Value& value) {
+    const std::string status = text_field(value, "status");
+    if (status != "completed") return status.empty() ? std::string("without a status") : status;
+    const std::string conclusion = text_field(value, "conclusion");
+    return conclusion.empty() ? std::string("completed without a conclusion") : conclusion;
+}
+
+std::optional<json::Value> gh_json(const fs::path& root, std::vector<std::string> argv, std::string& failure) {
+    const std::string asked = argv[1] + " " + argv[2];
+    const auto reply = run_in(root, argv, kGhTimeoutMs);
+    if (reply.timed_out || !succeeded(reply)) {
+        failure = "GitHub could not be read (gh " + asked + (reply.timed_out ? std::string(" timed out") : " failed: " + trim_line(reply.err.substr(0, 200))) + ")";
+        return std::nullopt;
+    }
+    auto parsed = json::parse(reply.out);
+    if (!parsed) {
+        failure = "GitHub could not be read (gh " + asked + " did not answer JSON)";
+        return std::nullopt;
+    }
+    return *parsed;
+}
+
+std::string hosted_ship_refusal(const fs::path& root, const std::string& sha) {
+    std::string failure;
+    const auto runs = gh_json(root, {"gh", "run", "list", "--commit", sha, "--workflow", kShipWorkflow, "--limit", "20", "--json", "databaseId,headSha,status,conclusion"}, failure);
+    if (!runs) return failure;
+    if (!runs->is_array()) return "GitHub could not be read (gh run list did not answer a list)";
+    const json::Value* newest = nullptr;
+    double newest_id = 0;
+    for (const json::Value& run : runs->as_array()) {
+        const json::Value* id = run.find("databaseId");
+        if (text_field(run, "headSha") != sha || id == nullptr || !id->is_number() || id->as_number() <= newest_id) continue;
+        newest = &run;
+        newest_id = id->as_number();
+    }
+    if (newest == nullptr) return "no hosted ship run exists for this commit";
+    const std::string id = std::to_string(static_cast<long long>(newest_id));
+    if (const std::string state = finished_state(*newest); state != "success") return "hosted ship run " + id + " is " + state + ", not success";
+    const auto view = gh_json(root, {"gh", "run", "view", id, "--json", "jobs"}, failure);
+    if (!view) return failure;
+    const json::Value* jobs = view->find("jobs");
+    if (jobs == nullptr || !jobs->is_array()) return "hosted ship run " + id + " lists no jobs";
+    bool gate_seen = false;
+    for (const json::Value& job : jobs->as_array()) {
+        const std::string name = text_field(job, "name");
+        if (const std::string state = finished_state(job); state != "success") return "job " + name + " of hosted ship run " + id + " is " + state + ", not success";
+        gate_seen = gate_seen || name == kShipGateJob;
+    }
+    return gate_seen ? std::string() : "hosted ship run " + id + " has no job " + kShipGateJob;
+}
+
 int ci_after_push(const fs::path& root, const std::string& sha) {
     const char* seam_url = std::getenv("GM_SHIP_CI_ORIGIN_URL");
     const std::string url = seam_url != nullptr && *seam_url != '\0' ? std::string(seam_url) : git_line(root, {"remote", "get-url", "origin"});
@@ -327,9 +388,14 @@ int pre_push_command(const fs::path& root) {
         }
         const std::string tree = git_line(root, {"rev-parse", local_sha + "^{tree}"});
         if (marker_names_tree(root, tree, build_key_of(root, local_sha))) continue;
+        const std::string hosted = hosted_ship_refusal(root, local_sha);
+        if (hosted.empty()) {
+            std::fprintf(stderr, "pre-push: every job of the hosted ship run for %.12s succeeded\n", local_sha.c_str());
+            continue;
+        }
         const std::string who = git_line(root, {"log", "-1", "--format=%an: %s", local_sha});
-        std::fprintf(stderr, "refused: main at %.12s (%s) has no passing Phase B: %s names no run of tree %s.\nPush through the gate: build/release/native/components/tool/gm-tool ship --push (Phase B on a tar copy of HEAD, then the push)\n",
-                     local_sha.c_str(), who.c_str(), marker_path(root).string().c_str(), tree.c_str());
+        std::fprintf(stderr, "refused: main at %.12s (%s) has no passing Phase B: %s names no run of tree %s, and %s.\nPush the commit to a branch, run the ship workflow on it (gh workflow run ship.yml --ref <branch>) and push main once every job is green, or push with gm-tool ship --push (Phase B on a tar copy of HEAD, then the push)\n",
+                     local_sha.c_str(), who.c_str(), marker_path(root).string().c_str(), tree.c_str(), hosted.c_str());
         status = 1;
     }
     return status;
