@@ -361,6 +361,34 @@ std::string percent_decode(const std::string& raw, bool& valid) {
     return out;
 }
 
+std::optional<fs::path> save_path(const fs::path& workspace, const json::Value& args) {
+    const json::Value* save = args.find("saveTo");
+    if (save == nullptr || save->is_null()) return std::nullopt;
+    fs::path target(save->as_string());
+    if (!target.is_absolute()) target = workspace / target;
+    return target.lexically_normal();
+}
+
+json::Value saved_reply(int status, std::uint64_t bytes, const std::string& final_url, int redirects, const fs::path& target) {
+    json::Value reply;
+    reply.set("ok", true);
+    reply.set("status", status);
+    reply.set("bytes", bytes);
+    reply.set("finalUrl", final_url);
+    reply.set("redirects", redirects);
+    reply.set("savedTo", target.string());
+    reply.set("output", std::to_string(status) + " " + std::to_string(bytes) + " bytes " + final_url + "\nsaved to " + target.string());
+    return reply;
+}
+
+std::string over_cap_message(const std::string& headers) {
+    const Parsed parsed = parse_headers(headers);
+    const auto length = parsed.headers.find("content-length");
+    const std::string size = length == parsed.headers.end() ? "" : length->second + " bytes, ";
+    return "request failed: EFBIG: the body is " + size + "over the " + std::to_string(kMaxBodyBytes) +
+           "-byte cap; call fetch again with saveTo: \"<file path>\" to write the body to a file, or use run_shell: curl -sSL -o <file> <url>";
+}
+
 json::Value get_data_url(const fs::path& workspace, const std::string& url, const json::Value& args, std::uint64_t timeout_ms, std::chrono::steady_clock::time_point deadline) {
     const auto comma = url.find(',');
     if (comma == std::string::npos || comma < 5) return error_of("url is not a valid URL");
@@ -371,7 +399,13 @@ json::Value get_data_url(const fs::path& workspace, const std::string& url, cons
     if (!valid) return error_of("url is not a valid URL");
     const std::string type = meta.substr(0, meta.find(';')).empty() ? "text/plain" : meta.substr(0, meta.find(';'));
     const bool html = type.rfind("text/html", 0) == 0 || type.rfind("application/xhtml", 0) == 0;
-    const std::string text = html ? html_to_text(body) : type.rfind("text/", 0) == 0 ? body : "(binary content not shown: " + type + ")";
+    if (const auto target = save_path(workspace, args)) {
+        std::error_code ec;
+        fs::create_directories(target->parent_path(), ec);
+        if (const std::string problem = write_text(*target, body); !problem.empty()) return error_of("could not save to " + target->string() + ": " + problem);
+        return saved_reply(200, utf8_length(body), url, 0, *target);
+    }
+    const std::string text = html ? html_to_text(body) : type.rfind("text/", 0) == 0 ? body : "(binary content not shown: " + type + "; pass saveTo to write it to a file)";
     std::optional<std::string> shown;
     try {
         shown = shown_before(text, args, deadline);
@@ -401,10 +435,30 @@ json::Value get_http(const fs::path& workspace, const fs::path& run_dir, const s
     if (bounded && left < 1) return timed_out(timeout_ms);
     char max_time[32];
     std::snprintf(max_time, sizeof(max_time), "%.3f", bounded ? static_cast<double>(left) / 1000.0 : 0.0);
-    const auto outcome = proc::run({"curl", "-sS", "-L", "--max-redirs", std::to_string(kMaxRedirects), "-i", "--proto", "=http,https", "--proto-redir", "=http,https", "--max-time", max_time, "--max-filesize", std::to_string(kMaxBodyBytes), "-A", "gm-fetch/1", "-H", "accept: text/html,text/plain;q=0.9,*/*;q=0.5", "-w", kMark + "%{url_effective}\n%{num_redirects}", "--url", url}, workspace, {}, static_cast<std::uint64_t>(left) + 5000);
+    const std::optional<fs::path> target = save_path(workspace, args);
+    const fs::path part = target ? fs::path(target->string() + ".gm-part") : fs::path();
+    std::error_code ec;
+    if (target) {
+        if (fs::is_directory(*target, ec)) return error_of("saveTo is a directory: " + target->string());
+        fs::create_directories(target->parent_path(), ec);
+        fs::remove(part, ec);
+    }
+    std::vector<std::string> command{"curl", "-sS", "-L", "--max-redirs", std::to_string(kMaxRedirects), "--proto", "=http,https", "--proto-redir", "=http,https", "--max-time", max_time, "-A", "gm-fetch/1", "-H", "accept: text/html,text/plain;q=0.9,*/*;q=0.5", "-w", kMark + "%{url_effective}\n%{num_redirects}"};
+    if (target) command.insert(command.end(), {"-D", "-", "-o", part.string()});
+    else command.insert(command.end(), {"-i", "--max-filesize", std::to_string(kMaxBodyBytes)});
+    command.insert(command.end(), {"--url", url});
+    struct PartGuard {
+        const fs::path& path;
+        ~PartGuard() {
+            std::error_code ignored;
+            if (!path.empty()) fs::remove(path, ignored);
+        }
+    } guard{part};
+    const auto outcome = proc::run(command, workspace, {}, static_cast<std::uint64_t>(left) + 5000);
     if (!outcome.started) return error_of("request failed: could not start curl");
     if (outcome.timed_out || outcome.exit_code == 28) return timed_out(timeout_ms);
     if (outcome.exit_code == 1 || outcome.exit_code == 3) return error_of("request failed: fetch failed");
+    if (outcome.exit_code == 63) return error_of(over_cap_message(outcome.out.substr(0, outcome.out.rfind(kMark))), "EFBIG");
     if (outcome.exit_code != 0) {
         const auto found = kCurlCodes.find(outcome.exit_code);
         const std::string code = found == kCurlCodes.end() ? "" : found->second;
@@ -418,12 +472,24 @@ json::Value get_http(const fs::path& workspace, const fs::path& run_dir, const s
     const std::string final_url = meta.substr(0, newline);
     const int redirects = std::atoi(newline == std::string::npos ? "0" : meta.substr(newline + 1).c_str());
     const Parsed parsed = parse_headers(outcome.out.substr(0, mark_at));
+    if (target) {
+        if (parsed.status < 200 || parsed.status >= 300) {
+            json::Value reply = error_of("HTTP status " + std::to_string(parsed.status) + ": nothing was saved");
+            reply.set("status", parsed.status);
+            return reply;
+        }
+        if (!fs::exists(part, ec)) write_text(part, "");
+        const std::uint64_t saved = fs::file_size(part, ec);
+        fs::rename(part, *target, ec);
+        if (ec) return error_of("could not save to " + target->string() + ": " + ec.message());
+        return saved_reply(parsed.status, saved, final_url, redirects, *target);
+    }
     const auto type_found = parsed.headers.find("content-type");
     const std::string type = type_found == parsed.headers.end() ? "" : type_found->second;
     std::string text;
     if (type.find("text/html") != std::string::npos || type.find("application/xhtml") != std::string::npos) text = html_to_text(parsed.body);
     else if (type.empty() || type.rfind("text/", 0) == 0 || type.find("json") != std::string::npos || type.find("xml") != std::string::npos || type.find("javascript") != std::string::npos) text = parsed.body;
-    else text = "(binary content not shown: " + type + ")";
+    else text = "(binary content not shown: " + type + "; pass saveTo to write it to a file)";
     const bool wanting_archive = archive_requested(args);
     const Archive archived = wanting_archive ? archive_source(workspace, parsed.body, final_url) : Archive{"", false};
     std::optional<std::string> shown;
@@ -497,6 +563,12 @@ json::Value fetch_call(const json::Value& args, const fs::path& workspace, Locke
             std::regex check(match->as_string());
         } catch (const std::regex_error& error) {
             return error_of(std::string("match is not a valid regular expression: ") + error.what());
+        }
+    }
+    if (const json::Value* save = args.find("saveTo"); save != nullptr && !save->is_null()) {
+        if (!save->is_string() || save->as_string().empty()) return error_of("saveTo must be a non-empty file path");
+        for (const char* other : {"match", "maxBytes", "archive"}) {
+            if (const json::Value* value = args.find(other); value != nullptr && !value->is_null()) return error_of(std::string("saveTo writes the raw body to a file and takes no ") + other);
         }
     }
     std::string scheme = url.substr(0, 8);

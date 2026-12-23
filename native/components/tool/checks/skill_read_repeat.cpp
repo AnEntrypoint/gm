@@ -14,7 +14,7 @@ namespace fs = std::filesystem;
 
 constexpr const char* kSkill = "skill://gm/SKILL.md";
 constexpr const char* kAlready = "already loaded in this connection";
-constexpr std::size_t kShortReply = 400;
+constexpr std::size_t kShortReply = 1000;
 
 std::string text_of_read(const json::Value& reply) {
     const json::Value* contents = value_at(reply, "result.contents");
@@ -48,7 +48,7 @@ CheckResult check_skill_read_repeat(const std::string& binary) {
             const std::string first = read_skill(session);
             if (first != disk) result.failures.push_back("the first resources/read is not the full skill: " + std::to_string(first.size()) + " bytes, disk " + std::to_string(disk.size()));
             const std::string repeat = read_skill(session);
-            if (repeat.size() > kShortReply || repeat.find(kAlready) == std::string::npos || repeat.find(size_text) == std::string::npos)
+            if (repeat.size() > kShortReply || repeat.find(kAlready) == std::string::npos || repeat.find(size_text) == std::string::npos || repeat.find((fs::path("skills") / "gm" / "SKILL.md").string()) == std::string::npos)
                 result.failures.push_back("a repeat resources/read on the same connection is not the short reply: " + repeat.substr(0, 200));
             const json::Value inband = tool_json(session, "run_code", json::Object{{"body", "const r = await gm.read_file({ path: 'skill://gm/SKILL.md', fresh: true }); return String(r.output ?? r.error ?? '');"}});
             const json::Value* inband_text = value_at(inband, "output");
