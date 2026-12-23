@@ -55,6 +55,8 @@ private:
     Snapshot snapshot();
     Tally census();
     void record(const Snapshot& snap) const;
+    std::filesystem::path claims_dir() const;
+    std::string tab_scope() const;
     std::vector<std::string> recorded_pages() const;
     void write_recorded_pages(const std::vector<std::string>& ids) const;
 

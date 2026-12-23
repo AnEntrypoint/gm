@@ -12,6 +12,8 @@ namespace {
 constexpr std::size_t kFileChars = 30000;
 constexpr std::size_t kInlineBound = 20000;
 constexpr const char* kFileBody = "const r = await gm.read_file({ path: 'big.txt', full: true }); return String(r.output ?? '');";
+constexpr const char* kMarkBody = "return 'SENT' + 'ONCE and more text';";
+constexpr const char* kMark = "SENTONCE";
 constexpr const char* kConsoleBody = "console.log('x'.repeat(30000)); return 'done';";
 
 std::string digits_text(std::size_t count) {
@@ -31,6 +33,7 @@ CheckResult check_run_code_reply_bound(const std::string& binary) {
     std::ofstream(workspace / "big.txt", std::ios::binary) << file_text;
     json::Value returned;
     json::Value printed;
+    std::size_t sent = 0;
     bool started = false;
     {
         Session session(binary, workspace, sandbox, 300000, true);
@@ -40,6 +43,8 @@ CheckResult check_run_code_reply_bound(const std::string& binary) {
             started = true;
             support::start_session(session, "check-run-code-reply-bound");
             returned = tool_json(session, "run_code", json::Object{{"body", kFileBody}});
+            const std::string reply = json::dump(session.rpc("tools/call", json::Object{{"name", "run_code"}, {"arguments", json::Object{{"body", kMarkBody}}}}));
+            for (std::size_t at = reply.find(kMark); at != std::string::npos; at = reply.find(kMark, at + 1)) ++sent;
             printed = tool_json(session, "run_code", json::Object{{"body", kConsoleBody}});
         }
     }
@@ -69,6 +74,7 @@ CheckResult check_run_code_reply_bound(const std::string& binary) {
             result.failures.push_back("file body: the outputPath file holds " + std::to_string(kept.size()) + " characters, expected the whole " + std::to_string(kFileChars));
         }
     }
+    if (sent != 1) result.failures.push_back("text body: the reply holds the returned text " + std::to_string(sent) + " times, expected once");
     const std::string console_output = support::text_of(printed, "output");
     if (console_output.size() > kInlineBound) {
         result.failures.push_back("console body: the reply holds " + std::to_string(console_output.size()) + " characters of console output inline, expected at most " + std::to_string(kInlineBound));
@@ -76,7 +82,7 @@ CheckResult check_run_code_reply_bound(const std::string& binary) {
     if (console_output != "done") {
         result.failures.push_back("console body: the reply is not the returned value 'done'");
     }
-    result.summary = "a run_code body returning a 30000-character file replies with at most 20000 characters inline, marked truncated, with an outputPath holding all 30000; a body that console.logs 30000 characters keeps them out of the reply";
+    result.summary = "a run_code body returning a 30000-character file replies with at most 20000 characters inline, marked truncated, with an outputPath holding all 30000; a body that console.logs 30000 characters keeps them out of the reply; a returned text is in the raw reply once";
     return result;
 }
 

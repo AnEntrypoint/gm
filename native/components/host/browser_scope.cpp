@@ -60,19 +60,25 @@ constexpr int kGoneBackoffMs = 250;
 const char* kOpenRunContext =
     "{ if (typeof browser.isConnected === 'function' && !browser.isConnected()) throw new Error('gm-browser-gone-before-body: the project browser stopped under this executor, before the body ran; the host resends the call'); "
     "const sleep = (ms) => new Promise((done) => setTimeout(done, ms)); "
-    "const claim = (id) => { const fs = require('fs'); const dir = claimDir + '/' + id; const me = String(claimOwner); try { fs.mkdirSync(dir); fs.writeFileSync(dir + '/owner', me); return true; } catch (e) {} let other = null; try { other = fs.readFileSync(dir + '/owner', 'utf8').trim(); } catch (e) { return false; } if (other === me) return true; let alive = true; try { process.kill(Number(other), 0); } catch (e) { alive = e.code === 'EPERM'; } if (alive) return false; try { fs.renameSync(dir, dir + '.stale-' + me); fs.rmSync(dir + '.stale-' + me, { recursive: true, force: true }); fs.mkdirSync(dir); fs.writeFileSync(dir + '/owner', me); return true; } catch (e) { return false; } }; "
-    "const live = async (want) => { if (!want && browser.contexts().length) return { home: browser.contexts()[0], page: null, adopted: false }; let last = null; for (let attempt = 0; attempt < 5; attempt += 1) { for (const c of browser.contexts()) { try { let open = null; for (const blank of [false, true]) if (!open) for (const p of c.pages()) { if (p.isClosed() || (p.url() === 'about:blank') !== blank) continue; const cdp = await c.newCDPSession(p); const { targetInfo } = await cdp.send('Target.getTargetInfo'); await cdp.detach(); if (!elsewhere.has(targetInfo.targetId) && claim(targetInfo.targetId)) { open = p; break; } } if (open) return { home: c, page: open, adopted: !(state.gmRunPages && state.gmRunPages.has(open)) }; return { home: c, page: await c.newPage(), adopted: false }; } catch (e) { last = e; } } try { const fresh = await browser.newContext(); try { return { home: fresh, page: await fresh.newPage(), adopted: false }; } catch (e) { last = e; await fresh.close().catch(() => {}); } } catch (e) { last = e; } await sleep(200 * 2 ** attempt); } throw new Error('gm-browser-gone-before-body: no listed context takes a page: ' + String(last && last.message)); }; "
+    "const borrow = (id) => { require('fs').writeFileSync(claimDir + '/' + id + '/borrowed', ''); }; "
+    "const claim = (id) => { const fs = require('fs'); const dir = claimDir + '/' + id; const me = String(claimOwner); try { fs.mkdirSync(dir); fs.writeFileSync(dir + '/owner', me); return true; } catch (e) {} let other = null; try { other = fs.readFileSync(dir + '/owner', 'utf8').trim(); } catch (e) { return false; } if (other === me) return true; let alive = true; try { process.kill(Number(other), 0); } catch (e) { alive = e.code === 'EPERM'; } if (alive) return false; try { const kept = borrowed(id); fs.renameSync(dir, dir + '.stale-' + me); fs.rmSync(dir + '.stale-' + me, { recursive: true, force: true }); fs.mkdirSync(dir); fs.writeFileSync(dir + '/owner', me); if (kept) borrow(id); return true; } catch (e) { return false; } }; "
+    "const live = async (want) => { if (!want && browser.contexts().length) return { home: browser.contexts()[0], page: null, adopted: false }; let last = null; for (let attempt = 0; attempt < 5; attempt += 1) { for (const c of browser.contexts()) { try { let open = null; for (const blank of [false, true]) if (!open) for (const p of c.pages()) { if (p.isClosed() || (p.url() === 'about:blank') !== blank) continue; const cdp = await c.newCDPSession(p); const { targetInfo } = await cdp.send('Target.getTargetInfo'); await cdp.detach(); if (!elsewhere.has(targetInfo.targetId) && claim(targetInfo.targetId)) { open = p; const own = blank || p.url().startsWith('chrome://new') || runTabs.has(targetInfo.targetId) || (state.gmRunPages && state.gmRunPages.has(p)); if (!own) borrow(targetInfo.targetId); break; } } if (open) return { home: c, page: open, adopted: !(state.gmRunPages && state.gmRunPages.has(open)) }; return { home: c, page: await c.newPage(), adopted: false }; } catch (e) { last = e; } } try { const fresh = await browser.newContext(); try { return { home: fresh, page: await fresh.newPage(), adopted: false }; } catch (e) { last = e; await fresh.close().catch(() => {}); } } catch (e) { last = e; } await sleep(200 * 2 ** attempt); } throw new Error('gm-browser-gone-before-body: no listed context takes a page: ' + String(last && last.message)); }; "
     "const gmNewPage = async (first, args) => { let last = null; for (let attempt = 0; attempt < 5; attempt += 1) { const order = [first, ...browser.contexts()].filter((c, i, all) => c && all.indexOf(c) === i); for (const c of order) { try { return await c.newPage(...args); } catch (e) { last = e; } } try { const fresh = await browser.newContext(); try { return await fresh.newPage(...args); } catch (e) { last = e; await fresh.close().catch(() => {}); } } catch (e) { last = e; } await sleep(200 * 2 ** attempt); } throw last || new Error('no browser context accepted a new page'); }; "
+    "const idOf = async (p) => { const cdp = await p.context().newCDPSession(p); try { return (await cdp.send('Target.getTargetInfo')).targetInfo.targetId; } finally { await cdp.detach().catch(() => {}); } }; "
+    "state.gmOpeners = state.gmOpeners || new WeakMap(); state.gmFollowed = state.gmFollowed || new WeakSet(); "
+    "const follow = (p) => { if (state.gmFollowed.has(p)) return; state.gmFollowed.add(p); p.on('popup', (child) => { state.gmOpeners.set(child, p); if (state.gmRunPages) state.gmRunPages.add(child); follow(child); idOf(child).then(claim).catch(() => {}); }); }; "
+    "const keptBy = (p, held) => { for (let q = p; q; q = state.gmOpeners.get(q)) if (held.has(q)) return true; return false; }; "
     "state.gmWants = wantsPage; state.gmPruned = false; "
     "const heldPages = (value, held, seen, depth) => { if (!value || typeof value !== 'object' || seen.has(value) || depth > 4) return held; seen.add(value); if (typeof value.isClosed === 'function' && typeof value.goto === 'function') { held.add(value); return held; } if (typeof value.page === 'function') { try { held.add(value.page()); } catch (e) {} return held; } const items = value instanceof Map || value instanceof Set ? [...value.values()] : Array.isArray(value) || Object.getPrototypeOf(value) === null || value.constructor?.name === 'Object' ? Object.values(value) : []; for (const item of items) heldPages(item, held, seen, depth + 1); return held; }; "
-    "const closeUnheld = async (opened) => { const held = new Set([opened, state.gmAdopted]); if (state.gmWants) held.add(state.gmPage); const seen = new Set(); for (const key of Object.keys(state)) if (!key.startsWith('gm')) heldPages(state[key], held, seen, 0); for (const p of [...state.gmRunPages]) if (!held.has(p)) { if (!p.isClosed()) await p.close().catch(() => {}); state.gmRunPages.delete(p); } }; "
-    "const mine = async (p) => { try { const cdp = await p.context().newCDPSession(p); const { targetInfo } = await cdp.send('Target.getTargetInfo'); await cdp.detach(); return require('fs').readFileSync(claimDir + '/' + targetInfo.targetId + '/owner', 'utf8').trim() === String(claimOwner); } catch (e) { return false; } }; "
+    "const closeUnheld = async (opened) => { const held = new Set([opened, state.gmAdopted]); if (state.gmWants) held.add(state.gmPage); const seen = new Set(); for (const key of Object.keys(state)) if (!key.startsWith('gm')) heldPages(state[key], held, seen, 0); for (const p of [...state.gmRunPages]) if (!keptBy(p, held)) { if (!p.isClosed()) await p.close().catch(() => {}); state.gmRunPages.delete(p); } }; "
+    "const mine = async (p) => { try { const cdp = await p.context().newCDPSession(p); const { targetInfo } = await cdp.send('Target.getTargetInfo'); await cdp.detach(); return require('fs').readFileSync(claimDir + '/' + targetInfo.targetId + '/owner', 'utf8').trim() === String(claimOwner) && !borrowed(targetInfo.targetId); } catch (e) { return false; } }; "
     "if (!state.gmRunPages || (state.gmProject && !browser.contexts().includes(state.gmProject))) { state.gmRunPages = new Set(); for (const c of browser.contexts()) for (const p of c.pages()) if (await mine(p)) state.gmRunPages.add(p); } "
     "if (!state.gmProject || !browser.contexts().includes(state.gmProject) || (wantsPage && (!state.gmPage || state.gmPage.isClosed()))) { const got = await live(wantsPage); state.gmProject = got.home; state.gmPage = got.page; state.gmSpare = got.page; state.gmAdopted = got.adopted ? got.page : null; } "
     "state.gmRunPages = state.gmRunPages || new Set(); if (state.gmPage) state.gmRunPages.add(state.gmPage); "
+    "for (const p of state.gmRunPages) if (!p.isClosed() && !state.gmFollowed.has(p) && !borrowed(await idOf(p).catch(() => ''))) follow(p); "
     "if (!state.gmRun || state.gmRunFor !== state.gmProject) { const home = state.gmProject; state.gmRun = home; state.gmRunFor = home; state.gmRun.setDefaultTimeout(60000); state.gmRun.setDefaultNavigationTimeout(10000); "
     "const owned = state.gmRunPages = state.gmRunPages || new Set(); "
-    "state.gmRunView = new Proxy(home, { get(target, key) { if (key === 'newPage') return async (...args) => { const spare = state.gmSpare; state.gmSpare = null; const page = spare && !spare.isClosed() && (spare.url() === 'about:blank' || spare.url().startsWith('chrome://new')) ? spare : await gmNewPage(state.gmProject, args); owned.add(page); const cdp = await page.context().newCDPSession(page); const { targetInfo } = await cdp.send('Target.getTargetInfo'); await cdp.detach(); claim(targetInfo.targetId); if (!state.gmPage || state.gmPage.isClosed()) state.gmPage = page; if (!state.gmPruned) { state.gmPruned = true; await closeUnheld(page); } return page; }; const value = Reflect.get(target, key, target); return typeof value === 'function' ? value.bind(target) : value; } }); } } "
+    "state.gmRunView = new Proxy(home, { get(target, key) { if (key === 'newPage') return async (...args) => { const spare = state.gmSpare; state.gmSpare = null; const page = spare && !spare.isClosed() && (spare.url() === 'about:blank' || spare.url().startsWith('chrome://new')) ? spare : await gmNewPage(state.gmProject, args); owned.add(page); follow(page); const cdp = await page.context().newCDPSession(page); const { targetInfo } = await cdp.send('Target.getTargetInfo'); await cdp.detach(); claim(targetInfo.targetId); if (!state.gmPage || state.gmPage.isClosed()) state.gmPage = page; if (!state.gmPruned) { state.gmPruned = true; await closeUnheld(page); } return page; }; const value = Reflect.get(target, key, target); return typeof value === 'function' ? value.bind(target) : value; } }); } } "
     "var page = state.gmPage; context = state.gmRunView; ";
 const char* kPagesCode =
     "const cdp = await browser.newBrowserCDPSession(); const { targetInfos } = await cdp.send('Target.getTargets'); "
@@ -80,9 +86,16 @@ const char* kPagesCode =
     "const pages = targetInfos.filter((t) => t.type === 'page').map((t) => ({ id: t.targetId, url: t.url, title: t.title, context: t.browserContextId })); "
     "const owned = []; for (const p of [...(state.gmRunPages || [])].filter((q) => !q.isClosed())) { const s = await state.gmRun.newCDPSession(p); owned.push((await s.send('Target.getTargetInfo')).targetInfo.targetId); await s.detach(); } "
     "return 'GMPAGES' + JSON.stringify({ pages, created: browserContextIds, owned }) + 'GMPAGES';";
+const char* kDescend =
+    "const descend = async (cdp, roots) => { const { targetInfos } = await cdp.send('Target.getTargets'); const found = new Set(roots); "
+    "for (let grew = true; grew;) { grew = false; for (const t of targetInfos) if (t.type === 'page' && found.has(t.openerId) && !found.has(t.targetId) && !elsewhere.has(t.targetId) && !borrowed(t.targetId)) { found.add(t.targetId); grew = true; } } return [...found]; }; ";
 const char* kCloseCode =
-    "let n = 0; if (state.gmRun) { try { const opened = [...(state.gmRunPages || [])].filter((p) => !p.isClosed()); "
-    "const closing = opened.filter((p) => p !== state.gmAdopted); for (const p of closing) { await p.close(); } n = closing.length; } finally { delete state.gmRun; delete state.gmRunFor; delete state.gmRunView; delete state.gmRunPages; delete state.gmAdopted; } } return 'GMCLOSED' + n + 'GMCLOSED';";
+    "let n = 0; if (state.gmRun) { const cdp = await browser.newBrowserCDPSession(); try { const listed = new Map(); "
+    "for (const p of [...(state.gmRunPages || [])].filter((q) => !q.isClosed())) { const s = await p.context().newCDPSession(p); listed.set((await s.send('Target.getTargetInfo')).targetInfo.targetId, p); await s.detach(); } "
+    "const own = [...listed.keys()].filter((id) => !borrowed(id)); const strays = (await descend(cdp, own)).filter((id) => !listed.has(id)); "
+    "for (const id of own) if (listed.get(id) !== state.gmAdopted) { await listed.get(id).close(); n += 1; } "
+    "for (const targetId of strays) { try { await cdp.send('Target.closeTarget', { targetId }); n += 1; } catch (error) { } } "
+    "} finally { await cdp.detach().catch(() => {}); delete state.gmRun; delete state.gmRunFor; delete state.gmRunView; delete state.gmRunPages; delete state.gmAdopted; } } return 'GMCLOSED' + n + 'GMCLOSED';";
 
 std::string close_by_id_code(const std::string& id) {
     return "const wanted = " + json::quote(id) + "; let n = 0; for (const p of [...(state.gmRunPages || [])].filter((q) => !q.isClosed())) { "
@@ -100,7 +113,8 @@ std::string recorded_close_code(const std::vector<std::string>& recorded) {
     }
     return "const recorded = [" + ids + "]; let n = 0; let cdp; "
            "try { cdp = await browser.newBrowserCDPSession(); } catch (error) { if (!/has been closed/.test(String(error && error.message))) throw error; return 'GMCLOSEDIDS0GMCLOSEDIDS'; } "
-           "try { for (const targetId of recorded) { try { await cdp.send('Target.closeTarget', { targetId }); n += 1; } catch (error) { } } } finally { await cdp.detach().catch(() => {}); } "
+           "const owned = await descend(cdp, recorded.filter((id) => !borrowed(id))); "
+           "try { for (const targetId of recorded.filter(borrowed)) require('fs').rmSync(claimDir + '/' + targetId, { recursive: true, force: true }); for (const targetId of owned) { try { await cdp.send('Target.closeTarget', { targetId }); n += 1; } catch (error) { } } } finally { await cdp.detach().catch(() => {}); } "
            "return 'GMCLOSEDIDS' + n + 'GMCLOSEDIDS';";
 }
 
@@ -393,10 +407,9 @@ json::Value BrowserScope::user_execute(const json::Value& args) {
     const bool parenthesized = !trimmed.empty() && trimmed.front() == '(' && trimmed.back() == ')';
     const std::string body = single_expression || parenthesized ? "return await (" + trimmed + ");" : code;
     json::Value forwarded = args;
-    const fs::path claims = pages_file_.parent_path().parent_path() / ".claims";
     std::error_code claims_ec;
-    fs::create_directories(claims, claims_ec);
-    forwarded.set("code", "var elsewhere = new Set(" + elsewhere_literal(pages_file_) + "); var claimDir = " + json::dump(json::Value(claims.string())) + "; var claimOwner = " + std::to_string(serve_pid()) + "; var wantsPage = " + (names_page(body) ? "true" : "false") + "; " + std::string(kOpenRunContext) + body);
+    fs::create_directories(claims_dir(), claims_ec);
+    forwarded.set("code", tab_scope() + "var claimOwner = " + std::to_string(serve_pid()) + "; var wantsPage = " + (names_page(body) ? "true" : "false") + "; " + std::string(kOpenRunContext) + body);
     bool had_browser = false;
     {
         std::lock_guard lock(mutex_);
@@ -568,6 +581,17 @@ json::Value BrowserScope::close_tab(const json::Value& args) {
     return closed;
 }
 
+fs::path BrowserScope::claims_dir() const {
+    return pages_file_.parent_path().parent_path() / ".claims";
+}
+
+std::string BrowserScope::tab_scope() const {
+    json::Value own(json::Array{});
+    for (const std::string& id : recorded_pages()) own.push(id);
+    return "var elsewhere = new Set(" + elsewhere_literal(pages_file_) + "); var runTabs = new Set(" + json::dump(own) + "); var claimDir = " + json::dump(json::Value(claims_dir().string())) +
+           "; var borrowed = (id) => require('fs').existsSync(claimDir + '/' + id + '/borrowed'); ";
+}
+
 json::Value BrowserScope::close_run() {
     const std::vector<std::string> recorded = recorded_pages();
     {
@@ -581,7 +605,7 @@ json::Value BrowserScope::close_run() {
         }
     }
     json::Value request;
-    request.set("code", kCloseCode);
+    request.set("code", tab_scope() + kDescend + kCloseCode);
     request.set("timeout", kBrowserTimeoutMs);
     json::Value reply = inner_.call(kExecute, request);
     std::lock_guard lock(mutex_);
@@ -593,7 +617,7 @@ json::Value BrowserScope::close_run() {
     std::size_t closed_pages = count ? count_of(*count) : 0;
     if (!recorded.empty()) {
         json::Value recorded_request;
-        recorded_request.set("code", recorded_close_code(recorded));
+        recorded_request.set("code", tab_scope() + kDescend + recorded_close_code(recorded));
         recorded_request.set("timeout", kBrowserTimeoutMs);
         json::Value recorded_reply = inner_.call(kExecute, recorded_request);
         if (!ok_of(recorded_reply)) return failure("the pages this run recorded were not closed: " + output_of(recorded_reply));
