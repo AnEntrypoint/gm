@@ -210,6 +210,7 @@ int run_worker(const HostArgs& args) {
         }
         return open;
     };
+    options.browser_held = [&browser] { return browser.held(); };
     options.close_jobs = [&core](const std::string& reason) { core.close(reason); };
     options.release_leases = [&mcp_verbs](const std::string& reason, bool run_end) { mcp_verbs.release_leases(reason, run_end); };
     options.mcp_health = [&mcp_verbs] { return mcp_verbs.health(); };

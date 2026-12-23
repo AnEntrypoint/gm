@@ -3562,6 +3562,10 @@ struct Server::State {
             check_file_subscriptions();
             return object();
         }
+        if (method == "gm-core-hold") {
+            const Value open = options.job_snapshot ? options.job_snapshot() : Value(json::Array{});
+            return object().set("browser", options.browser_held && options.browser_held()).set("jobs", number_of(open.is_array() ? open.as_array().size() : 0));
+        }
         if (method == "resources/subscribe") return subscribe_resource(params);
         if (method == "resources/unsubscribe") return unsubscribe_resource(params);
         if (method == "completion/complete") return completion(params);

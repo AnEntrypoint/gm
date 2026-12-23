@@ -44,6 +44,7 @@ struct ServerOptions {
     BodyRunner run_body;
     std::function<void(std::shared_ptr<RunLog> log)> on_run_open;
     std::function<json::Value()> job_snapshot;
+    std::function<bool()> browser_held;
     std::function<void(const std::string& reason)> close_jobs;
     std::function<void(const std::string& reason, bool run_end)> release_leases;
     std::function<json::Value()> mcp_health;

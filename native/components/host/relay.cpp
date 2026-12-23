@@ -83,6 +83,13 @@ bool resendable_call(const json::Value& message) {
 }
 
 constexpr std::uint64_t kStartCheckMs = 20000;
+constexpr std::chrono::milliseconds kHoldAnswerMs{2000};
+const std::chrono::milliseconds kInstallPoll{static_cast<std::int64_t>(2000 * clock_scale())};
+#if defined(_WIN32)
+constexpr bool kJobsSurviveRestart = false;
+#else
+constexpr bool kJobsSurviveRestart = true;
+#endif
 
 struct StartCheck {
     bool ok = false;
@@ -297,6 +304,7 @@ void Relay::host_line(std::string line) {
 }
 
 void Relay::route_host_line(Lock& lock, std::string line) {
+    ++host_lines_;
     auto message = parse_message(line);
     const std::string method = message ? method_of(*message) : std::string{};
     if (method == "initialize") {
@@ -532,6 +540,26 @@ bool Relay::only_resendable_in_flight() const {
     return std::all_of(inflight_.begin(), inflight_.end(), [&](const auto& call) { return resendable_.contains(call.first); });
 }
 
+std::string Relay::WorkerHold::text() const {
+    if (!answered) return "the worker to say what its run holds";
+    std::string held = browser ? "an open browser" : "";
+    if (jobs > 0) held += (held.empty() ? "" : " and ") + std::to_string(jobs) + " running job(s)";
+    return held;
+}
+
+Relay::WorkerHold Relay::worker_hold(Lock& lock, std::string_view asker) {
+    WorkerHold hold;
+    const auto reply = ask_worker(lock, "gm-core-hold:" + std::string(asker), "gm-core-hold", json::Value(json::Object{}), kHoldAnswerMs);
+    const json::Value* result = reply ? reply->find("result") : nullptr;
+    const json::Value* browser = result != nullptr ? result->find("browser") : nullptr;
+    const json::Value* jobs = result != nullptr ? result->find("jobs") : nullptr;
+    if (browser == nullptr || !browser->is_bool() || jobs == nullptr || !jobs->is_number()) return hold;
+    hold.answered = true;
+    hold.browser = browser->as_bool();
+    hold.jobs = static_cast<std::uint64_t>(jobs->as_number());
+    return hold;
+}
+
 std::string Relay::hold_reason() const {
     static const char* const names[] = {"starting", "running", "draining", "restarting", "failed", "stopping"};
     std::string blocking;
@@ -548,6 +576,7 @@ void Relay::reexec() {
     auto calls_settled = [&] { return reexec_pending_ && !options_.reexec_argv.empty() && state_ == State::Running && only_resendable_in_flight() && !swapping_ && !host_gone_; };
     auto ready = [&] { return calls_settled() && bodies_running_ == 0; };
     if (!ready()) {
+        if (!worker_hold_said_.empty()) return;
         if (calls_settled() && bodies_running_ > 0 && !body_wait_said_) {
             body_wait_said_ = true;
             say("re-executing waits for " + std::to_string(bodies_running_) + " running body job(s); it follows when they end");
@@ -561,6 +590,18 @@ void Relay::reexec() {
         }
         return;
     }
+    if (std::chrono::steady_clock::now() < ask_hold_at_) return;
+    const std::uint64_t lines_before = host_lines_;
+    const WorkerHold hold = worker_hold(lock, "reexec");
+    if (!hold.idle()) {
+        ask_hold_at_ = std::chrono::steady_clock::now() + kInstallPoll;
+        if (hold.text() != worker_hold_said_) {
+            worker_hold_said_ = hold.text();
+            say("re-executing waits for " + worker_hold_said_ + "; it follows when the run holds neither a browser nor a job");
+        }
+        return;
+    }
+    worker_hold_said_.clear();
     std::error_code canonical_error;
     const std::filesystem::path build_dir = std::filesystem::canonical(options_.reexec_argv.front(), canonical_error).parent_path();
     const std::string stamp = build_dir.filename().string();
@@ -573,7 +614,7 @@ void Relay::reexec() {
     const StartCheck start = build_starts(build_dir);
     const auto check_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - check_started).count();
     lock.lock();
-    if (!ready()) return;
+    if (!ready() || host_lines_ != lines_before) return;
     if (!start.ok) {
         reexec_pending_ = false;
         refused_build_ = stamp;
@@ -622,8 +663,6 @@ void Relay::reexec() {
 }
 
 namespace {
-
-const std::chrono::milliseconds kInstallPoll{static_cast<std::int64_t>(2000 * clock_scale())};
 
 bool installed_elsewhere(const UpdatePolicy& policy) {
     const auto root = install_root_of(policy.install_dir);
@@ -740,16 +779,21 @@ void Relay::rebuild(Lock& lock) {
 
 void Relay::control_loop() {
     Lock lock(mutex_);
+    std::string changes;
+    std::string held_said;
+    std::chrono::steady_clock::time_point ask_at{};
     while (!host_gone_) {
         changed_.wait_for(lock, options_.poll, [&] { return pending_restart_.has_value() || host_gone_; });
         if (host_gone_) break;
         if (pending_restart_) {
             const std::string reason = *pending_restart_;
             pending_restart_.reset();
+            changes.clear();
             restart(lock, reason);
             continue;
         }
         if (state_ == State::Failed && retry_at_ && std::chrono::steady_clock::now() >= *retry_at_) {
+            changes.clear();
             restart(lock, "retry after a failed start");
             continue;
         }
@@ -765,10 +809,25 @@ void Relay::control_loop() {
         lock.unlock();
         auto changed = sources_changed(restart_roots(), source_stamps_);
         lock.lock();
-        if (!changed || host_gone_) continue;
-        say("changed: " + *changed);
+        if (host_gone_) break;
+        if (changed) {
+            say("changed: " + *changed);
+            changes += (changes.empty() ? "" : ", ") + *changed;
+        }
+        if (changes.empty() || state_ != State::Running || std::chrono::steady_clock::now() < ask_at) continue;
+        WorkerHold hold = worker_hold(lock, "restart");
+        if (kJobsSurviveRestart) hold.jobs = 0;
+        if (hold.answered && !hold.idle()) {
+            ask_at = std::chrono::steady_clock::now() + kInstallPoll;
+            if (hold.text() != held_said) say("the restart waits for " + hold.text());
+            held_said = hold.text();
+            continue;
+        }
+        held_said.clear();
+        const std::string reason = "changed: " + changes;
+        changes.clear();
         ask_worker(lock, "gm-core-flush", "gm-core-flush", json::Value(json::Object{}), std::chrono::milliseconds{2000});
-        restart(lock, "changed: " + *changed);
+        restart(lock, reason);
     }
 }
 
