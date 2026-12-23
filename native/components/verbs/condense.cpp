@@ -79,17 +79,24 @@ std::optional<Condensed> condense_output(const std::string& text) {
     const std::size_t head_end = std::min(kHeadLines, unique.size());
     const std::size_t tail_start = unique.size() > kTailLines ? std::max(head_end, unique.size() - kTailLines) : head_end;
     std::vector<std::string> shown(unique.begin(), unique.begin() + static_cast<std::ptrdiff_t>(head_end));
-    const bool middle = tail_start > head_end;
-    if (middle) shown.push_back("[gm: ...]");
     std::size_t signals = 0;
+    std::size_t gap = 0;
+    const auto mark_gap = [&]() {
+        if (gap > 0) shown.push_back("[gm: " + std::to_string(gap) + " lines omitted here]");
+        gap = 0;
+    };
     for (std::size_t i = head_end; i < tail_start; ++i) {
-        if (!signal_line(unique[i])) continue;
+        if (!signal_line(unique[i])) {
+            ++gap;
+            continue;
+        }
+        mark_gap();
         shown.push_back(unique[i]);
         ++signals;
     }
-    if (middle) shown.push_back("[gm: ...]");
+    mark_gap();
     shown.insert(shown.end(), unique.begin() + static_cast<std::ptrdiff_t>(tail_start), unique.end());
-    std::string output;
+    std::string output = "[gm: CONDENSED, not the whole output: " + std::to_string(head_end + signals + (unique.size() - tail_start)) + " of " + std::to_string(raw.size()) + " lines shown; rerun with raw:true for all of it, or read outputPath]\n";
     for (const std::string& line : shown) { output += line; output.push_back('\n'); }
     const std::size_t dropped = raw.size() > head_end + signals + (unique.size() - tail_start) ? raw.size() - head_end - signals - (unique.size() - tail_start) : 0;
     output += "\n[gm: kept " + std::to_string(head_end + signals + (unique.size() - tail_start)) + " of " + std::to_string(unique.size()) + " lines; dropped " + std::to_string(dropped) + "; " + std::to_string(original) + " chars; raw:true or full:true returns the whole text, and outputPath holds all of it]";

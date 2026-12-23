@@ -99,6 +99,7 @@ CheckResult check_run_shell_cut_first_line(const std::string& binary) {
     expect_whole(result, "raw", raw, seq_chars(3000));
     expect_whole(result, "full", full, seq_chars(3000));
     if (!condensed.compressed) result.failures.push_back("condensed: a 3000-line reply without raw is not condensed");
+    if (condensed.first.find("CONDENSED, not the whole output") == std::string::npos) result.failures.push_back("condensed: the reply does not say on its first line that it is condensed: " + condensed.first);
     if (condensed.length >= seq_chars(3000)) result.failures.push_back("condensed: the condensed view is not shorter than the output");
     if (!ends_with_cut_line(condensed.last)) result.failures.push_back("condensed: the reply does not end with its cut line");
     expect_kept_file(result, "condensed", condensed, seq_chars(3000));

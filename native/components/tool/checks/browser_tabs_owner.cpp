@@ -141,7 +141,7 @@ CheckResult check_browser_tabs_owner(const std::string& binary) {
             opening_beta.join();
             const std::string alpha_out = text_of(alpha_open, "output");
             const std::string beta_out = text_of(beta_open, "output");
-            expect(alpha_out.find("OPENED 2") != std::string::npos && alpha_out.find("at start 1 [") != std::string::npos &&
+            expect(alpha_out.find("OPENED 2") != std::string::npos && alpha_out.find("at start 0 [") != std::string::npos &&
                        alpha_out.find("at end ") != std::string::npos && alpha_out.find("other runs hold ") != std::string::npos,
                    "alpha's open call did not report its census: " + alpha_out.substr(0, 300));
             expect(beta_out.find("OPENED 2") != std::string::npos && beta_out.find("at end ") != std::string::npos && beta_out.find("other runs hold ") != std::string::npos,
@@ -203,6 +203,19 @@ CheckResult check_browser_tabs_owner(const std::string& binary) {
                 const std::string census = text_of(playwriter(alpha, "return 1;"), "output");
                 expect(census.find("[return value] 1") != std::string::npos, "a later call did not return its value: " + census.substr(0, 300));
             }
+
+            step("beta: later calls keep only the tabs held in state");
+            const auto opening = [](const std::string& slot, const std::string& title) {
+                return "const p = await context.newPage(); await p.goto('data:text/html,<title>" + title + "</title>'); " + slot + " return 'OPEN';";
+            };
+            playwriter(beta, opening("state.keep = p;", "kept"));
+            playwriter(beta, opening("", "loose"));
+            playwriter(beta, opening("", "latest"));
+            const std::string pruned = tabs_text(beta);
+            expect(pruned.starts_with("tabs: 2 in this run") && pruned.find("kept") != std::string::npos && pruned.find("latest") != std::string::npos,
+                   "a newPage did not close exactly the tabs beta no longer holds: " + pruned);
+            const std::string strays = text_of(playwriter(beta, "return 'BLANKS ' + context.pages().filter((p) => p.url() === 'about:blank').length;"), "output");
+            expect(strays.find("BLANKS 0") != std::string::npos, "a blank tab is left in the project browser: " + strays.substr(0, 300));
 
             for (Session* session : {&alpha, &beta}) {
                 step(std::string(session == &alpha ? "alpha" : "beta") + ": browser_close_run");
