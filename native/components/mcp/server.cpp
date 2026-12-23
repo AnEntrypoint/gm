@@ -3562,10 +3562,6 @@ struct Server::State {
             check_file_subscriptions();
             return object();
         }
-        if (method == "gm-core-hold") {
-            const Value open = options.job_snapshot ? options.job_snapshot() : Value(json::Array{});
-            return object().set("browser", options.browser_held && options.browser_held()).set("jobs", number_of(open.is_array() ? open.as_array().size() : 0));
-        }
         if (method == "resources/subscribe") return subscribe_resource(params);
         if (method == "resources/unsubscribe") return unsubscribe_resource(params);
         if (method == "completion/complete") return completion(params);
@@ -3692,6 +3688,15 @@ struct Server::State {
         process(line, take_ticket(), true);
     }
 
+    void answer_hold(std::string_view line) {
+        const auto request = json::parse(line);
+        const Value* id = request ? request->find("id") : nullptr;
+        if (id == nullptr) return;
+        const Value open = options.job_snapshot ? options.job_snapshot() : Value(json::Array{});
+        Value held = object().set("browser", options.browser_held && options.browser_held()).set("jobs", number_of(open.is_array() ? open.as_array().size() : 0));
+        notify(object().set("jsonrpc", "2.0").set("id", *id).set("result", std::move(held)));
+    }
+
     void dispatch(std::string_view line) {
         if (trim(line).empty()) return;
         if (is_method(line, "notifications/cancelled")) {
@@ -3699,6 +3704,10 @@ struct Server::State {
                 handle_line(line);
             } catch (...) {
             }
+            return;
+        }
+        if (is_method(line, "gm-core-hold")) {
+            answer_hold(line);
             return;
         }
         std::uint64_t ticket = take_ticket();
