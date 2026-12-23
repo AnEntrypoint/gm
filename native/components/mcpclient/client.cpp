@@ -13,6 +13,7 @@
 #include <thread>
 #include <utility>
 
+#include "gm/numeric.hpp"
 #include "gm/proc.hpp"
 #include "transport.hpp"
 
@@ -49,6 +50,13 @@ constexpr auto ERROR_DRAIN = std::chrono::milliseconds(1000);
 constexpr auto EXIT_WAIT = std::chrono::milliseconds(5000);
 constexpr int STARTUP_ATTEMPTS = 3;
 constexpr std::size_t STARTUP_TAIL_CHARS = 500;
+constexpr std::uint64_t OWN_TIMEOUT_MARGIN_MS = 5000;
+
+std::uint64_t call_deadline_ms(std::uint64_t configured, const json::Value& args) {
+    const json::Value* own = args.find("timeout");
+    if (own == nullptr || !own->is_number() || !(own->as_number() > 0)) return configured;
+    return std::max(configured, gm::timeout_ms_of(own->as_number()) + OWN_TIMEOUT_MARGIN_MS);
+}
 
 json::Value failure(const std::string& text) {
     json::Value reply;
@@ -414,7 +422,7 @@ json::Value StdioClient::call_tool(const std::string& tool, const json::Value& a
     mcp::protocol::Json params = mcp::protocol::Json::object();
     params["name"] = tool;
     params["arguments"] = to_wire(args);
-    CallBudget budget(std::chrono::milliseconds(core_->spec.timeout_ms));
+    CallBudget budget(std::chrono::milliseconds(call_deadline_ms(core_->spec.timeout_ms, args)));
     const auto reply = session->client->raw_request(mcp::protocol::make_request("tools/call", std::int64_t{0}, params));
     if (!reply) return failure(reply.error().message);
     return outcome_of(from_wire(*reply));

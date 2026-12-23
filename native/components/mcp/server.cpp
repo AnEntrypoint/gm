@@ -3111,7 +3111,7 @@ struct Server::State {
 
     static std::string already_loaded_text(const SkillFile& file) {
         return "skill://gm/SKILL.md is already loaded in this connection (" + file.digest + ", " + std::to_string(file.size) +
-               " bytes, unchanged). Read it again after a compaction (next_context with full: true) or a rulesNotice; that read returns the full text.";
+               " bytes, unchanged). If you never saw it, read " + file.disk + " with a file tool. It is served whole again after next_context full: true (a compaction) or a rulesNotice.";
     }
 
     std::optional<Value> serve_skill_file(const std::string& uri, const std::string& via) {
