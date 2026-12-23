@@ -36,33 +36,6 @@ constexpr long long kGoneLimitMs = 10000;
 constexpr const char* kReexecMarker = "re-executing the relay";
 constexpr const char* kPointedMarker = "the install now points at";
 
-std::string read_bytes(const fs::path& file) {
-    std::ifstream in(file, std::ios::binary);
-    return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-}
-
-bool stage_build(const fs::path& dir, const fs::path& host, const fs::path& repo, const std::string& from, const std::string& to, std::string& error) {
-    std::error_code ec;
-    fs::create_directories(dir, ec);
-    for (const char* name : {"gm", "gm-core"}) {
-        std::ofstream out(dir / name, std::ios::binary);
-        out << replace_all(read_bytes(host / name), from, to);
-        out.close();
-        make_executable(dir / name);
-    }
-    const std::vector<std::pair<std::string, fs::path>> shared{
-        {"leaves", repo / "native" / "leaves"}, {"skills", repo / "skills"}, {"defaults", repo / "defaults"}};
-    for (const auto& [name, from_checkout] : shared) {
-        std::error_code exists_ec;
-        const fs::path source = fs::exists(host / name, exists_ec) ? host / name : from_checkout;
-        fs::copy(source, dir / name, fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
-        if (ec) {
-            error = "could not stage " + name + ": " + ec.message();
-            return false;
-        }
-    }
-    return true;
-}
 #endif
 
 }

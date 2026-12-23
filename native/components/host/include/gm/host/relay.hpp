@@ -71,6 +71,13 @@ public:
     std::string hold_reason() const;
 
 private:
+    struct WorkerHold {
+        bool answered = false;
+        bool browser = false;
+        std::uint64_t jobs = 0;
+        bool idle() const { return answered && !browser && jobs == 0; }
+        std::string text() const;
+    };
     enum class State { Starting, Running, Draining, Restarting, Failed, Stopping };
     using Lock = std::unique_lock<std::mutex>;
     struct Waiter {
@@ -91,6 +98,7 @@ private:
     std::optional<json::Value> ask_worker(Lock& lock, const std::string& id, const std::string& method,
                                           json::Value params, std::chrono::milliseconds timeout);
     bool replay_handshake(Lock& lock);
+    WorkerHold worker_hold(Lock& lock, std::string_view asker);
     void announce_changes(Lock& lock);
     void flush_held(Lock& lock);
     std::optional<std::string> sources_changed(const std::vector<std::filesystem::path>& roots, SourceStamps& stamps);
@@ -120,6 +128,9 @@ private:
     std::uint64_t bodies_running_ = 0;
     bool body_wait_said_ = false;
     std::string hold_said_;
+    std::string worker_hold_said_;
+    std::chrono::steady_clock::time_point ask_hold_at_{};
+    std::uint64_t host_lines_ = 0;
     std::string refused_build_;
     std::string handover_reason_;
     std::map<std::string, std::string> inflight_;

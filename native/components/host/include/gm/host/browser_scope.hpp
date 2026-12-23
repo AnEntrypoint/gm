@@ -41,6 +41,10 @@ public:
     std::vector<VerbInfo> list() const override;
     json::Value call_sibling(std::string_view sibling, std::string_view tool, const json::Value& args) override;
     json::Value call(std::string_view name, const json::Value& args) override;
+    bool held() {
+        std::lock_guard lock(mutex_);
+        return used_;
+    }
 
 private:
     json::Value user_execute(const json::Value& args);
