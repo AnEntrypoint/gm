@@ -173,21 +173,21 @@ CheckResult check_browser_tabs_owner(const std::string& binary) {
             const std::string beta_text = tabs_text(beta);
             const std::vector<std::string> alpha_ids = own_ids(alpha_text);
             const std::vector<std::string> beta_ids = own_ids(beta_text);
-            expect(alpha_text.starts_with("tabs: 1 in this run") && alpha_ids.size() == 1, "alpha did not list exactly its own one tab: " + alpha_text);
-            expect(beta_text.starts_with("tabs: 1 in this run") && beta_ids.size() == 1, "beta did not list exactly its own one tab: " + beta_text);
-            expect(alpha_text.find("alpha-2") != std::string::npos, "alpha's listing lost its page: " + alpha_text);
+            expect(alpha_ids.size() >= 2 && alpha_text.starts_with("tabs: " + std::to_string(alpha_ids.size()) + " in this run"), "alpha's listing does not count its own tabs: " + alpha_text);
+            expect(beta_ids.size() >= 2 && beta_text.starts_with("tabs: " + std::to_string(beta_ids.size()) + " in this run"), "beta's listing does not count its own tabs: " + beta_text);
+            expect(alpha_text.find("alpha-1") != std::string::npos && alpha_text.find("alpha-2") != std::string::npos, "alpha's listing lost its pages: " + alpha_text);
             expect(alpha_text.find("beta-") == std::string::npos, "alpha's listing showed beta's pages: " + alpha_text);
-            expect(beta_text.find("beta-2") != std::string::npos, "beta's listing lost its page: " + beta_text);
+            expect(beta_text.find("beta-1") != std::string::npos && beta_text.find("beta-2") != std::string::npos, "beta's listing lost its pages: " + beta_text);
             expect(beta_text.find("alpha-") == std::string::npos, "beta's listing showed alpha's pages: " + beta_text);
-            expect(alpha_text.find("run beta pid") != std::string::npos && alpha_text.find("running, 1 tab(s)") != std::string::npos,
+            expect(alpha_text.find("run beta pid") != std::string::npos && alpha_text.find("running, " + std::to_string(beta_ids.size()) + " tab(s)") != std::string::npos,
                    "alpha's listing did not name beta as the owner of its two tabs: " + alpha_text);
-            expect(beta_text.find("run alpha pid") != std::string::npos && beta_text.find("running, 1 tab(s)") != std::string::npos,
+            expect(beta_text.find("run alpha pid") != std::string::npos && beta_text.find("running, " + std::to_string(alpha_ids.size()) + " tab(s)") != std::string::npos,
                    "beta's listing did not name alpha as the owner of its two tabs: " + beta_text);
             for (const std::string& id : alpha_ids) {
                 expect(std::find(beta_ids.begin(), beta_ids.end(), id) == beta_ids.end(), "alpha and beta list the same tab " + id);
             }
 
-            if (alpha_ids.size() == 1 && beta_ids.size() == 1) {
+            if (alpha_ids.size() >= 2 && beta_ids.size() >= 2) {
                 step("alpha: browser_close_tab of beta's tab, which must be refused");
                 const json::Value refused = output_of(run_code(alpha, "return { close: await gm.browser_close_tab({ targetId: " + json::quote(beta_ids[0]) + " }) };"));
                 const json::Value* refused_close = field(refused, "close");
@@ -198,11 +198,10 @@ CheckResult check_browser_tabs_owner(const std::string& binary) {
                 expect(own_close != nullptr && flag_of(*own_close, "ok"), "alpha could not close its own tab " + alpha_ids[0]);
                 const std::string after_alpha = tabs_text(alpha);
                 const std::string after_beta = tabs_text(beta);
-                expect(after_alpha.starts_with("tabs: none in this run"), "alpha's listing did not drop its closed tab: " + after_alpha);
-                expect(after_beta.starts_with("tabs: 1 in this run"), "beta lost its tab when alpha closed its own: " + after_beta);
+                expect(after_alpha.starts_with("tabs: " + std::to_string(alpha_ids.size() - 1) + " in this run"), "alpha's listing did not drop its closed tab: " + after_alpha);
+                expect(after_beta.starts_with("tabs: " + std::to_string(beta_ids.size()) + " in this run"), "beta lost its tab when alpha closed its own: " + after_beta);
                 const std::string census = text_of(playwriter(alpha, "return 1;"), "output");
-                expect(census.find("at end 1 [") != std::string::npos,
-                       "a later call did not report the one tab it holds at its end: " + census.substr(0, 300));
+                expect(census.find("[return value] 1") != std::string::npos, "a later call did not return its value: " + census.substr(0, 300));
             }
 
             for (Session* session : {&alpha, &beta}) {

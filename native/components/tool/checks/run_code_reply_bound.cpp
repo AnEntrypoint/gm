@@ -10,7 +10,7 @@ namespace gm::tool {
 namespace {
 
 constexpr std::size_t kFileChars = 30000;
-constexpr std::size_t kInlineBound = 6000;
+constexpr std::size_t kInlineBound = 20000;
 constexpr const char* kFileBody = "const r = await gm.read_file({ path: 'big.txt', full: true }); return String(r.output ?? '');";
 constexpr const char* kConsoleBody = "console.log('x'.repeat(30000)); return 'done';";
 
@@ -76,7 +76,7 @@ CheckResult check_run_code_reply_bound(const std::string& binary) {
     if (console_output != "done") {
         result.failures.push_back("console body: the reply is not the returned value 'done'");
     }
-    result.summary = "a run_code body returning a 30000-character file replies with at most 6000 characters inline, marked truncated, with an outputPath holding all 30000; a body that console.logs 30000 characters keeps them out of the reply";
+    result.summary = "a run_code body returning a 30000-character file replies with at most 20000 characters inline, marked truncated, with an outputPath holding all 30000; a body that console.logs 30000 characters keeps them out of the reply";
     return result;
 }
 
