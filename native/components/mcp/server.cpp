@@ -92,7 +92,6 @@ constexpr const char* kGmSkillUri = "skill://gm/SKILL.md";
 constexpr int kStepStartRule = 2;
 constexpr std::size_t kReplyMemory = 256;
 constexpr std::size_t kOutputCap = 20000;
-constexpr std::size_t kTextOutputCap = 6000;
 constexpr std::size_t kOutputPage = 20000;
 constexpr std::size_t kInlineValueChars = 2000;
 
@@ -228,7 +227,7 @@ const std::string kNextContextDescription =
     "step, each once, with an id. Delivery clears an event, so no later step or wait lists it again. Call it at the "
     "start of a run, after a compaction, and when a run_code reply carries pendingEvents; not before every step. A call with nothing new "
     "since the last reply (no pending event, the same rules and task) takes no step and answers unchanged: true in one short line; "
-    "full: true returns every field anyway. A reply lists in same the volatile fields (tabs, waitCommand, query, witness, prefixSha, total, rules, task) that equal the last reply, and their last values stand. query_log reaches every event. waitMs, when set, holds this call until an event is pending "
+    "full: true returns every field anyway. A child reply (child: true) carries role, run, stepsLeft, maxSteps, note and total; full: true adds its rules, task and prefixSha. A reply lists in same the volatile fields (tabs, waitCommand, query, witness, prefixSha, total, rules, task) that equal the last reply, and their last values stand. query_log reaches every event. waitMs, when set, holds this call until an event is pending "
     "or that many milliseconds pass, at most 60000. A hold that passes with nothing pending takes no step and "
     "returns progress. child: true makes the call a read by a subagent on this "
     "connection: it takes no step, claims no pending event, and its reply has role child and the owning run; after the run has ended it opens the successor run. On a host that runs subagents on the session's own "
@@ -1515,6 +1514,7 @@ struct Server::State {
         if (!corrected.empty() && !owner) {
             return refuse("child_context", args, "a task replacement after the first step needs owner:true; retry with next_context({ child: true, run: \"<run id>\", task: \"<new task>\", owner: true }), or, where the host shares one connection with its subagents, leave the task to the session that opened the run");
         }
+        const bool full = flag_true(args, "full");
         s().child_seen = true;
         s().child_reading = true;
         s().run_started = true;
@@ -1533,7 +1533,6 @@ struct Server::State {
                     write_file(s().run_dir / "task.json", pretty_flat(run_meta(s().run_dir, corrected)) + "\n");
                     append("task", object().set("from", "next_context").set("text", corrected).set("owner", true).set("child", true));
                 }
-                std::string rules = read_rules();
                 Value reply = object()
                     .set("ok", true)
                     .set("role", "child")
@@ -1541,10 +1540,11 @@ struct Server::State {
                     .set("note", "child of run " + s().run_id + ": the session that opened the run ends it, so a child does not send finish")
                     .set("stepsLeft", steps_left_of(options.max_steps, s().steps))
                     .set("maxSteps", limit_value(options.max_steps))
-                    .set("rules", rules)
-                    .set("task", task_value())
-                    .set("prefixSha", prefix_sha(rules, s().task, served_tools()))
                     .set("total", number_of(s().log->count()));
+                if (full) {
+                    const std::string rules = read_rules();
+                    reply.set("rules", rules).set("task", task_value()).set("prefixSha", prefix_sha(rules, s().task, served_tools()));
+                }
                 if (!s().child_task.empty()) reply.set("child_task", s().child_task);
                 return reply;
             },
@@ -4141,12 +4141,11 @@ Value Server::State::run_code(const Value& args) {
                 std::size_t length = gm::utf16_length(text);
                 json::Value result(json::Object{});
                 result.set("ok", true);
-                const std::size_t cap = delivered.is_string() ? kTextOutputCap : kOutputCap;
-                if ((delivered.is_object() || delivered.is_array() || delivered.is_string()) && length <= cap) {
+                if ((delivered.is_object() || delivered.is_array() || delivered.is_string()) && length <= kOutputCap) {
                     result.set("output", delivered);
                     result.set("truncated", false);
                 } else {
-                    add_cut_run(result, text, length, s().log->dir(), "output", cap);
+                    add_cut_run(result, text, length, s().log->dir(), "output", kOutputCap);
                 }
                 result.set("loads", array());
                 return with_seq(std::move(result));
