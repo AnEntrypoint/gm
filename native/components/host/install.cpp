@@ -230,12 +230,12 @@ std::optional<std::string> playwriter_launch_probe(const fs::path& dir, const st
     return "playwriter launch check: " + what + " did not start with stdin closed and exit 0: " + detail.substr(0, 400);
 }
 
-std::optional<std::string> check_playwriter_launch(const fs::path& dir) {
+std::optional<std::string> check_playwriter_launch(const fs::path& dir, std::ostream& out) {
     const std::string server = (dir / "node_modules" / "playwriter" / "bin.js").string();
     const std::string launcher = (dir / "bin" / "playwriter-project").string();
     if (auto error = playwriter_launch_probe(dir, "the playwriter server", {"node", server})) return error;
     if (auto error = playwriter_launch_probe(dir, "the launcher", {"node", launcher})) return error;
-    std::cout << "playwriter launch check passed in " << dir.string() << ": the server and the launcher start with stdin closed and exit 0\n";
+    out << "playwriter launch check passed in " << dir.string() << ": the server and the launcher start with stdin closed and exit 0\n";
     return std::nullopt;
 }
 
@@ -513,7 +513,7 @@ std::string playwriter_lock_key(const fs::path& dir) {
     return mcp::sha256_hex(bytes).substr(0, 16);
 }
 
-std::optional<std::string> build_playwriter_version(const fs::path& root, const fs::path& pwdir, const std::optional<fs::path>& copy_from, bool allow_npm) {
+std::optional<std::string> build_playwriter_version(const fs::path& root, const fs::path& pwdir, const std::optional<fs::path>& copy_from, bool allow_npm, std::ostream& out) {
     const fs::path work = pwdir / "versions" / (std::string(kPlaywriterPin) + ".building");
     std::error_code ec;
     std::map<std::string, std::int64_t> wall;
@@ -587,11 +587,11 @@ std::optional<std::string> build_playwriter_version(const fs::path& root, const 
     for (const auto& [step, ms] : wall) {
         if (longest.empty() || ms > wall[longest]) longest = step;
     }
-    std::cout << "built playwriter " << kPlaywriterPin << " at " << final_dir.string() << " in " << (wall_ms() - began) << " ms; longest step: " << longest << " (" << wall[longest] << " ms)\n";
+    out << "built playwriter " << kPlaywriterPin << " at " << final_dir.string() << " in " << (wall_ms() - began) << " ms; longest step: " << longest << " (" << wall[longest] << " ms)\n";
     return std::nullopt;
 }
 
-std::optional<std::string> install_playwriter_files(const fs::path& root, bool allow_npm) {
+std::optional<std::string> install_playwriter_files(const fs::path& root, bool allow_npm, std::ostream& out) {
     const fs::path pwdir = root / "pw";
     std::error_code ec;
     if (auto error = migrate_playwriter_layout(pwdir)) return error;
@@ -605,7 +605,7 @@ std::optional<std::string> install_playwriter_files(const fs::path& root, bool a
             if (auto error = link_playwriter_command(current)) return error;
         }
         prune_playwriter_versions(pwdir, current_name(pwdir));
-        std::cout << "playwriter " << kPlaywriterPin << " is already in " << pwdir.string() << " with its hooks\n";
+        out << "playwriter " << kPlaywriterPin << " is already in " << pwdir.string() << " with its hooks\n";
         return std::nullopt;
     }
     if (fs::is_directory(pwdir / "versions" / kPlaywriterPin, ec) && playwriter_valid(pwdir / "versions" / kPlaywriterPin)) {
@@ -614,19 +614,32 @@ std::optional<std::string> install_playwriter_files(const fs::path& root, bool a
         std::optional<fs::path> copy_from;
         if (fs::exists(current, ec)) copy_from = fs::canonical(current, ec);
         if (ec) copy_from.reset();
-        if (auto error = build_playwriter_version(root, pwdir, copy_from, allow_npm)) return error;
+        if (auto error = build_playwriter_version(root, pwdir, copy_from, allow_npm, out)) return error;
         if (auto error = switch_playwriter_current(pwdir, kPlaywriterPin)) return error;
     }
     if (auto error = migrate_playwriter_layout(pwdir)) return error;
     link_playwriter_compat(pwdir);
     prune_playwriter_versions(pwdir, kPlaywriterPin);
-    std::cout << "playwriter " << kPlaywriterPin << " is current in " << pwdir.string() << "\n";
+    out << "playwriter " << kPlaywriterPin << " is current in " << pwdir.string() << "\n";
     return std::nullopt;
 }
 
-std::optional<std::string> install_playwriter(const fs::path& root, bool allow_npm) {
-    if (auto error = install_playwriter_files(root, allow_npm)) return error;
-    return check_playwriter_launch(playwriter_current_dir(root / "pw"));
+constexpr const char* kPlaywriterLockName = ".playwriter.lock";
+constexpr auto kPlaywriterLockWait = std::chrono::minutes(20);
+
+enum class WhenBusy { Skip, Wait };
+
+std::optional<std::string> install_playwriter(const fs::path& root, bool allow_npm, WhenBusy when_busy, std::ostream& out) {
+    std::optional<UpdateLock> held = acquire_file_lock(root / kPlaywriterLockName);
+    const auto deadline = std::chrono::steady_clock::now() + kPlaywriterLockWait;
+    while (!held) {
+        if (when_busy == WhenBusy::Skip) return std::nullopt;
+        if (std::chrono::steady_clock::now() >= deadline) return "another gm kept " + (root / kPlaywriterLockName).string() + " for 20 minutes";
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        held = acquire_file_lock(root / kPlaywriterLockName);
+    }
+    if (auto error = install_playwriter_files(root, allow_npm, out)) return error;
+    return check_playwriter_launch(playwriter_current_dir(root / "pw"), out);
 }
 
 std::map<std::string, std::string> tree_marks(const fs::path& root) {
@@ -826,7 +839,7 @@ int install_local(const HostArgs& args, const fs::path& local) {
         std::cout << "installed local build " << version << " from " << local.string() << " at " << (current / exe_name("gm")).string() << "\n";
         if (const std::string text = describe_prune(pruned); !text.empty()) std::cout << text << "\n";
     }
-    if (auto error = install_playwriter(*root, true)) {
+    if (auto error = install_playwriter(*root, true, WhenBusy::Wait, std::cout)) {
         std::cerr << "gm: install: " << *error << "\n";
         return 1;
     }
@@ -838,6 +851,27 @@ int install_local(const HostArgs& args, const fs::path& local) {
     report_touched(*root, before_marks);
     print_server_entry(args, stable_binary(*root));
     return 0;
+}
+
+bool is_installed_build(const fs::path& root) {
+    const fs::path version_dir = current_executable().parent_path();
+    const auto own_root = install_root_of(version_dir);
+    std::error_code ec;
+    return own_root && fs::equivalent(*own_root, root, ec) && linked_version(root) == version_dir.filename().string();
+}
+
+std::vector<std::string> with_pinned_playwriter(std::vector<std::string> argv) {
+    const auto root = install_root();
+    if (!root) return argv;
+    const fs::path pwdir = *root / "pw";
+    const auto shared = std::find(argv.begin(), argv.end(), (pwdir / "bin" / "playwriter-project").string());
+    const fs::path pinned = pwdir / "versions" / kPlaywriterPin;
+    if (shared == argv.end()) return argv;
+    if (!playwriter_valid(pinned) && is_installed_build(*root)) {
+        if (const auto error = install_playwriter(*root, false, WhenBusy::Wait, std::cerr)) std::cerr << "gm: " << *error << "\n";
+    }
+    if (playwriter_valid(pinned)) *shared = (pinned / "bin" / "playwriter-project").string();
+    return argv;
 }
 
 void prepend_playwriter_bin() {
@@ -979,7 +1013,7 @@ void start_playwriter_cache(const fs::path& root) {
 
 PlaywriterFollow follow_playwriter(const fs::path& root) {
     if (!fs::is_directory(root / "pw")) return {};
-    const auto error = install_playwriter(root, false);
+    const auto error = install_playwriter(root, false, WhenBusy::Skip, std::cerr);
     if (!error) return {};
     if (error->rfind(std::string(kPlaywriterDeferred), 0) == 0) {
         start_playwriter_cache(root);

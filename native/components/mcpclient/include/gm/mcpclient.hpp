@@ -23,6 +23,7 @@ struct ConfigFile {
 };
 
 using Emit = std::function<void(std::string_view kind, json::Value fields)>;
+using ResolveArgv = std::function<std::vector<std::string>(std::vector<std::string> argv)>;
 
 struct Options {
     std::filesystem::path workspace;
@@ -31,6 +32,7 @@ struct Options {
     std::size_t depth = 0;
     std::filesystem::path tool_cache;
     Emit emit;
+    ResolveArgv resolve_argv;
 };
 
 std::size_t depth_from_environment();

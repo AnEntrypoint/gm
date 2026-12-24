@@ -19,7 +19,7 @@ struct Core;
 
 class StdioClient {
 public:
-    StdioClient(ServerSpec spec, std::size_t depth, Emit emit);
+    StdioClient(ServerSpec spec, std::size_t depth, Emit emit, ResolveArgv resolve_argv);
     ~StdioClient();
     StdioClient(const StdioClient&) = delete;
     StdioClient& operator=(const StdioClient&) = delete;

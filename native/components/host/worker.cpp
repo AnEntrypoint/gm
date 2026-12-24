@@ -9,6 +9,7 @@
 #include "gm/host/asan_probe.hpp"
 #include "gm/host/child.hpp"
 #include "gm/host/composed_verbs.hpp"
+#include "gm/host/install.hpp"
 #include "gm/host/options.hpp"
 #include "gm/host/primitives.hpp"
 #include "gm/leaves.hpp"
@@ -163,6 +164,7 @@ int run_worker(const HostArgs& args) {
     for (const VerbInfo& verb : leaves.list()) mcp_options.reserved.insert(verb.name);
     trace_phase("leaf verbs listed");
     mcp_options.emit = [&boot_events](std::string_view kind, json::Value fields) { boot_events.emit(kind, std::move(fields)); };
+    mcp_options.resolve_argv = with_pinned_playwriter;
     mcpclient::McpVerbs mcp_verbs(std::move(mcp_options));
     trace_phase("MCP client constructed");
     auto all = ComposedVerbs::compose({native->get(), &mcp_verbs, &leaves});

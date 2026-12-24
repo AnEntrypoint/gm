@@ -123,6 +123,7 @@ private:
     std::intptr_t handle_ = kNone;
 };
 
+std::optional<UpdateLock> acquire_file_lock(const std::filesystem::path& file);
 std::optional<UpdateLock> acquire_update_lock(const std::filesystem::path& install_dir);
 std::optional<std::string> install_staged(const std::filesystem::path& staged_root,
                                           const std::filesystem::path& install_dir,

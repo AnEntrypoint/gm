@@ -32,6 +32,7 @@ struct Core {
     ServerSpec spec;
     std::size_t depth = 0;
     Emit emit;
+    ResolveArgv resolve_argv;
     std::mutex mutex;
     std::shared_ptr<Session> current;
     std::string stderr_tail;
@@ -261,7 +262,9 @@ std::shared_ptr<Session> spawn(const std::shared_ptr<Core>& core, std::string& e
     if (std::none_of(options.env.begin(), options.env.end(), [](const auto& entry) { return entry.first == PROJECT_VARIABLE; }))
         options.env.emplace_back(PROJECT_VARIABLE, core->spec.workspace.string());
     options.env.emplace_back(DEPTH_VARIABLE, std::to_string(core->depth + 1));
-    auto spawned = proc::Child::spawn(launch_argv(core->spec), options);
+    std::vector<std::string> argv = launch_argv(core->spec);
+    if (core->resolve_argv) argv = core->resolve_argv(std::move(argv));
+    auto spawned = proc::Child::spawn(argv, options);
     if (!spawned) {
         could_not_start = true;
         error = "MCP server " + core->spec.name + " could not start: " + spawned.error();
@@ -349,10 +352,11 @@ std::optional<std::string> handshake(const std::shared_ptr<Core>& core, const st
 
 }
 
-StdioClient::StdioClient(ServerSpec spec, std::size_t depth, Emit emit) : core_(std::make_shared<Core>()) {
+StdioClient::StdioClient(ServerSpec spec, std::size_t depth, Emit emit, ResolveArgv resolve_argv) : core_(std::make_shared<Core>()) {
     core_->spec = std::move(spec);
     core_->depth = depth;
     core_->emit = std::move(emit);
+    core_->resolve_argv = std::move(resolve_argv);
 }
 
 StdioClient::~StdioClient() { stop(); }
