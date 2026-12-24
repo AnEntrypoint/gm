@@ -170,18 +170,39 @@ json::Value Session::rpc(const std::string& method, json::Value params) {
     return reply ? *reply : json::Value();
 }
 
+std::string flat_text(const json::Value& content) {
+    std::string text;
+    std::string returned;
+    bool plain = false;
+    for (const json::Value& block : content.as_array()) {
+        const json::Value* part = block.find("text");
+        if (!part || !part->is_string()) continue;
+        if (!text.empty()) {
+            text.push_back('\n');
+            text += part->as_string();
+            continue;
+        }
+        auto envelope = json::parse(part->as_string());
+        const json::Value* output = envelope ? envelope->find("output") : nullptr;
+        plain = output != nullptr && !output->is_object() && !output->is_array();
+        if (!plain) {
+            text = part->as_string();
+            continue;
+        }
+        returned = output->is_string() ? output->as_string() : json::dump(*output);
+        envelope->set("output", "[the output is the line after this one]");
+        text = json::dump(*envelope);
+    }
+    if (plain) text += "\n" + returned;
+    return text;
+}
+
 std::string Session::body(const std::string& source) {
     json::Value reply = rpc("tools/call", json::Object{{"name", "run_code"}, {"arguments", json::Object{{"body", source}}}});
     const json::Value* result = reply.find("result");
     const json::Value* content = result ? result->find("content") : nullptr;
     if (!content || !content->is_array()) return json::dump(reply);
-    std::string text;
-    for (const json::Value& block : content->as_array()) {
-        const json::Value* part = block.find("text");
-        if (!part || !part->is_string()) continue;
-        if (!text.empty()) text.push_back('\n');
-        text += part->as_string();
-    }
+    const std::string text = flat_text(*content);
     return text.empty() ? json::dump(reply) : text;
 }
 
@@ -190,13 +211,7 @@ std::string tool_text(Session& session, const std::string& name, json::Value arg
     const json::Value* result = reply.find("result");
     const json::Value* content = result ? result->find("content") : nullptr;
     if (!content || !content->is_array()) return json::dump(reply);
-    std::string text;
-    for (const json::Value& block : content->as_array()) {
-        const json::Value* part = block.find("text");
-        if (!part || !part->is_string()) continue;
-        if (!text.empty()) text.push_back('\n');
-        text += part->as_string();
-    }
+    const std::string text = flat_text(*content);
     return text.empty() ? json::dump(reply) : text;
 }
 
