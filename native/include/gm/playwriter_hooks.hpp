@@ -25,6 +25,7 @@ inline constexpr PlaywriterHook kPlaywriterHooks[] = {
     {"launcher keeps the browser profile's caches under a limit", "bin/playwriter-project", "trimProfileCaches"},
     {"launcher keeps a browser that does not answer while it is alive", "bin/playwriter-project", "listed === null"},
     {"launcher restores the last session only when PLAYWRITER_RESTORE_SESSION is 1", "bin/playwriter-project", "PLAYWRITER_RESTORE_SESSION === '1'"},
+    {"launcher starts a browser only on a display", "bin/playwriter-project", "browsers run headful on a display"},
     {"launcher hides the crash restore bubble", "bin/playwriter-project", "--hide-crash-restore-bubble"},
     {"launcher's playwriter child dies with a killed launcher", "bin/playwriter-project", "--pdeathsig"},
     {"launcher falls back to an installed Chromium when PLAYWRITER_BROWSER_PATH is missing", "bin/playwriter-project", "does not exist; using an installed Chromium"},

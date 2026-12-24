@@ -1,5 +1,5 @@
 name: Browser
-description: Playwright Chromium for the playwriter checks; exports PLAYWRITER_BROWSER_PATH
+description: Playwright Chromium for the playwriter checks; exports PLAYWRITER_BROWSER_PATH, and DISPLAY on Linux
 runs:
   using: composite
   steps:
@@ -24,3 +24,12 @@ runs:
         browser=$(node -p "require('$dir/node_modules/playwright-core').chromium.executablePath()")
         test -x "$browser" || { echo "browser path missing: $browser" >&2; exit 1; }
         echo "PLAYWRITER_BROWSER_PATH=$browser" >> "$GITHUB_ENV"
+    - name: Start a display
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        command -v Xvfb >/dev/null || sudo apt-get install -y -qq xvfb
+        nohup Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp </dev/null >"$RUNNER_TEMP/xvfb.log" 2>&1 &
+        for tenth in $(seq 1 100); do test -S /tmp/.X11-unix/X99 && break; sleep 0.1; done
+        test -S /tmp/.X11-unix/X99 || { cat "$RUNNER_TEMP/xvfb.log" >&2; exit 1; }
+        echo "DISPLAY=:99" >> "$GITHUB_ENV"
