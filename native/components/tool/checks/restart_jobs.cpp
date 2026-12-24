@@ -40,12 +40,8 @@ json::Value call(Session& session, const std::string& name, json::Value args) {
     if (!parsed) return json::Object{{"error", text}};
     json::Value envelope = *parsed;
     const json::Value* output = envelope.find("output");
-    const bool placeholder = output != nullptr && output->is_string() && output->as_string() == "[the output is the text block after this one]";
-    if (placeholder && content->as_array().size() > 1) {
-        const json::Value* second = content->as_array()[1].find("text");
-        const std::string value = second != nullptr && second->is_string() ? second->as_string() : std::string();
-        if (auto value_json = json::parse(value)) envelope.set("output", *value_json);
-        else envelope.set("output", value);
+    if (output != nullptr && output->is_string()) {
+        if (auto value_json = json::parse(output->as_string())) envelope.set("output", *value_json);
     }
     return envelope;
 }

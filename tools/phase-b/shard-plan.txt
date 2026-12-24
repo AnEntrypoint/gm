@@ -23,6 +23,7 @@ check-browser-spare-tabs 1
 check-start-refusal 2
 check-browser-slow-start 1
 check-run-wrote 3
+check-run-output 3
 check-playwriter-own-pin 1
 check-inflight-cap 8
 check-browser-tabs-owner 8
