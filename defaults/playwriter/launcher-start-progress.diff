@@ -1,0 +1,179 @@
+diff --git a/bin/playwriter-project b/bin/playwriter-project
+index 94d4ad8..4f2ad0c 100644
+--- a/bin/playwriter-project
++++ b/bin/playwriter-project
+@@ -59,7 +59,12 @@ const IDLE_CHECK_MS = 2000;
+ const GONE_AFTER_PROBES = 3;
+ const PROBE_RETRY_MS = 1000;
+ const CHILD_EXIT_MS = 1500;
+-const START_DEADLINE_MS = 60000;
++const START_STALL_MS = Number(process.env.PLAYWRITER_START_STALL_MS) || 30000;
++const START_LIMIT_MS = Number(process.env.PLAYWRITER_START_LIMIT_MS) || 240000;
++const START_DEADLINE_MS = START_LIMIT_MS + 30000;
++const START_SAMPLE_MS = 1000;
++const START_WORK_TICKS = 100;
++const START_WORK_FAULTS = 100;
+ const HOP_BY_HOP = ['connection', 'keep-alive', 'transfer-encoding', 'content-length'];
+ const INIT_ID = 'pwp-init';
+ const MCP_TOOLS = require('../lib/mcp-tools.cjs').loadMcpTools();
+@@ -466,6 +471,79 @@ function readRaw(file) {
+   }
+ }
+ 
++function treeWork(roots) {
++  if (process.platform !== 'linux') return null;
++  const rows = new Map();
++  for (const name of fs.readdirSync('/proc')) {
++    if (!/^\d+$/.test(name)) continue;
++    const raw = readRaw(`/proc/${name}/stat`);
++    if (raw === null) continue;
++    const fields = raw.slice(raw.lastIndexOf(')') + 2).split(' ').map(Number);
++    rows.set(Number(name), { parent: fields[1], faults: fields[9] + fields[10], ticks: fields[11] + fields[12] + fields[13] + fields[14] });
++  }
++  const pids = new Set(roots.filter((pid) => rows.has(pid)));
++  for (let grew = true; grew;) {
++    grew = false;
++    for (const [pid, row] of rows) {
++      if (pids.has(pid) || !pids.has(row.parent)) continue;
++      pids.add(pid);
++      grew = true;
++    }
++  }
++  const sum = (key) => [...pids].reduce((total, pid) => total + rows.get(pid)[key], 0);
++  return { pids: [...pids], faults: sum('faults'), ticks: sum('ticks') };
++}
++
++const startMoved = (mark, work) => !mark || !work
++  || work.pids.length !== mark.pids.length
++  || work.ticks - mark.ticks >= START_WORK_TICKS
++  || work.faults - mark.faults >= START_WORK_FAULTS;
++
++async function startOutcome(pid, settled, deadline) {
++  let mark = null;
++  let moved = Date.now();
++  let sampled = 0;
++  for (;;) {
++    if (await settled()) return null;
++    const now = Date.now();
++    if (now - sampled >= START_SAMPLE_MS) {
++      const work = treeWork([pid]);
++      sampled = now;
++      if (startMoved(mark, work)) {
++        mark = work;
++        moved = now;
++      }
++    }
++    if (now - moved >= START_STALL_MS) return `made no progress for ${START_STALL_MS / 1000} s`;
++    if (now >= deadline) return `was still starting after ${START_LIMIT_MS / 1000} s`;
++    await sleep(200);
++  }
++}
++
++async function stopTree(pid) {
++  const pids = treeWork([pid])?.pids ?? [pid];
++  const left = () => pids.filter(pidAlive);
++  for (const [signal, ms] of [['SIGTERM', 5000], ['SIGKILL', 3000]]) {
++    for (const target of left()) signalPid(target, signal, { log });
++    if (await waitFor(() => left().length === 0, ms)) break;
++  }
++  return left();
++}
++
++function unfinishedStart(pid, debug) {
++  const command = commandOf(pid);
++  return pid !== readRecordedPid() && command.includes(`--user-data-dir=${PROFILE}`) && command.includes(`--remote-debugging-port=${debug}`);
++}
++
++async function endStart(pid, reason, debug) {
++  const left = await stopTree(pid);
++  const holder = liveProfileOwner();
++  if (holder !== null && !left.includes(holder)) left.push(holder);
++  return left.length === 0
++    ? `browser pid ${pid} ${reason} and did not open debug port ${debug}. It was stopped and the profile is free: call again to start a new browser`
++    : `browser pid ${pid} ${reason} and did not open debug port ${debug}. Pid ${left.join(', ')} still holds the profile after SIGKILL: stop it by hand, then call again`;
++}
++
+ function liveProfileOwner() {
+   let lock;
+   try {
+@@ -654,13 +732,21 @@ function runGate({ gate, debug }) {
+   const startChrome = async () => {
+     claimProfile();
+     fs.mkdirSync(PROFILE, { recursive: true });
++    const deadline = Date.now() + START_LIMIT_MS;
+     const owner = liveProfileOwner();
+     if (owner) {
+       log(`start deferred: profile lock held by live pid ${owner}`);
+-      if (!(await waitFor(async () => (await probe()) || liveProfileOwner() === null, 30000))) {
+-        throw new Error(`profile ${PROFILE} is held by live pid ${liveProfileOwner() ?? owner}, which does not answer on port ${debug}; not starting another browser`);
+-      }
++      const unanswered = await startOutcome(owner, async () => (await probe()) || liveProfileOwner() === null, deadline);
+       if (await probe()) return adopt();
++      const holder = liveProfileOwner();
++      if (unanswered !== null && holder !== null) {
++        if (!unfinishedStart(holder, debug)) {
++          throw new Error(`browser pid ${holder} holds the profile but does not answer on port ${debug}. It answered before and may hold pages, so it was kept and no other browser was started: stop pid ${holder} to free the profile, then call again`);
++        }
++        const ended = await endStart(holder, unanswered, debug);
++        log(`a start that never finished: ${ended}`);
++        if (liveProfileOwner() !== null) throw new Error(ended);
++      }
+     }
+     trimProfileCaches(log);
+     if (process.env.PLAYWRITER_WEBGPU === '1') seedLabs(PROFILE, WEBGPU_LABS);
+@@ -685,13 +771,16 @@ function runGate({ gate, debug }) {
+     const out = fs.openSync(BROWSER_LOG, 'a');
+     let exited = null;
+     chromeProc = spawn(bin, args, { detached: true, stdio: ['ignore', out, out], env: browserEnv() });
+-    chromeProc.on('error', (error) => log(`browser spawn error: ${error.message}`));
++    chromeProc.on('error', (error) => {
++      exited ??= error.code ?? error.message;
++      log(`browser spawn error: ${error.message}`);
++    });
+     chromeProc.once('exit', (code, signal) => { exited = code ?? signal; });
+     chromeProc.unref();
+     fs.closeSync(out);
+     log(`browser started pid=${chromeProc.pid} profile=${PROFILE}`);
+     const refused = () => fs.readFileSync(BROWSER_LOG).subarray(from).includes('No usable sandbox');
+-    await waitFor(async () => (await probe()) || refused() || exited !== null, 30000);
++    const unanswered = await startOutcome(chromeProc.pid, async () => (await probe()) || refused() || exited !== null, deadline);
+     if (await probe()) {
+       const pid = listenerPid(debug) ?? (pidAlive(chromeProc.pid) ? chromeProc.pid : null);
+       if (pid === null) throw new Error(`browser answered on port ${debug} but its pid could not be read; see ${BROWSER_LOG}`);
+@@ -707,10 +796,11 @@ function runGate({ gate, debug }) {
+       return;
+     }
+     if (refused()) {
++      await stopTree(chromeProc.pid);
+       throw new Error('browser refused to start: no usable sandbox. Set PLAYWRITER_NO_SANDBOX=1 and restart the agent (manual, chapter 9).');
+     }
+     if (exited !== null) throw new Error(`browser exited (${exited}) before opening debug port ${debug}: ${browserLogTail(from)}`);
+-    throw new Error(`browser did not open debug port ${debug}; see ${BROWSER_LOG}: ${logTail(BROWSER_LOG)}`);
++    throw new Error(`${await endStart(chromeProc.pid, unanswered, debug)}. Browser log: ${logTail(BROWSER_LOG).slice(-200)}`);
+   };
+ 
+   const adopt = async () => {
+@@ -1036,6 +1126,11 @@ function runGate({ gate, debug }) {
+       res.end('ok\n');
+       return setTimeout(() => handOver('handed over to a newer launcher'), 50);
+     }
++    if (route === '/__pwp/ready') {
++      touch();
++      if (chromeUp && !browserDead()) return res.end('ok\n');
++      return ensureChrome().then(() => res.end('ok\n'), (error) => fail(res, error));
++    }
+     if (route === '/__pwp/pages') return respondJson(res, pagesPayload());
+     if (route === '/__pwp/status') return respondJson(res, statusPayload({ pages: params.get('pages') !== '0' }));
+     if (route === '/__pwp/close' && req.method === 'POST') return respondJson(res, closeFromCaller(params));
+@@ -1672,6 +1767,11 @@ function proxyMcp(ports, direct) {
+         ticket.socket = await gateLease();
+         await markBusy(ticket.socket, 1);
+         ticket.counted = true;
++        const ready = await httpGet(ports.gate, '/__pwp/ready', START_DEADLINE_MS);
++        if (ready.status === 503 && msg.id !== undefined && takePending(msg.id)) {
++          callDone(ticket);
++          return answer({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: `the browser did not start, so this code did not run: ${ready.body}` }], isError: true } }, ticket);
++        }
+       }
+       const target = ensureChild();
+       ticket.child = target;

@@ -262,7 +262,7 @@ std::string run_code_description(const std::string& verb_names) {
            "{ok:false, error} and does not stop the body. The body's return value comes back as JSON. A body still "
            "running after timeoutMs (default 100000; a larger value waits no longer than 100000, so the call returns before the 120 s call limit) becomes a background run: the call returns its "
            "job id at once, job_status with waitMs returns its value, and finish is refused while it runs unless "
-           "stopBackground is true. A wait for a job is one job_status call (waitMs with no ceiling; a reply that says running needs another job_status call to keep waiting). One step is one body: read the inputs in one Promise.all, decide in code, act "
+           "stopBackground is true. A reply, and job_status of a background run, names in wrote the files that changed while the body ran; read them again before you edit them with the host's own tools. A wait for a job is one job_status call (waitMs with no ceiling; a reply that says running needs another job_status call to keep waiting). One step is one body: read the inputs in one Promise.all, decide in code, act "
            "with the independent writes in one Promise.all, and verify in the same body. The ten most-used verbs: "
            "read_file({ path, offset?, limit? }), run_shell({ command, timeoutMs? }), write_file({ path, content }), "
            "query_log({ js?, kind?, fromMono?, toMono?, after?, last? }), search({ query, k? }), fetch({ url, "
@@ -279,6 +279,10 @@ const std::set<std::string> kReadOnlyTools = {
     "callers",      "impact",    "query_log", "job_status", "git_status", "git_state", "git_log",     "git_diff",
     "git_show",     "ci_status", "prd_list",  "unknown_list", "review_join"};
 const std::set<std::string> kLoggedOutputTools = {"query_log", "job_status", "run_shell", "run_code"};
+constexpr std::size_t kWrittenNamed = 40;
+constexpr std::uint64_t kWrittenListMs = 5000;
+constexpr auto kFileClockLag = std::chrono::milliseconds(20);
+const std::string kWroteNote = "These files changed while the body ran. Read them again before you edit them with the host's own edit tools.";
 const std::string kAbandonedReason = "abandoned: the worker restarted before it answered";
 const std::vector<std::string> kLogLevels = {"debug", "info", "notice", "warning", "error", "critical", "alert", "emergency"};
 const std::map<std::string, std::string> kNoticeLevels = {
@@ -422,6 +426,9 @@ Value code_tools(const VerbTable& verbs) {
                                       .set("job", str_schema())
                                       .set("hint", str_schema())
                                       .set("state", str_schema())
+                                      .set("wrote", object().set("type", "array").set("items", str_schema()))
+                                      .set("wroteMore", num_schema())
+                                      .set("wroteNote", str_schema())
                                       .set("actionSeq", num_schema()),
                                   {"ok"});
     Value finish_out = object_schema(object()
@@ -754,6 +761,9 @@ struct Server::State {
         bool stuck = false;
         std::uint64_t reminders = 0;
         std::vector<std::string> started_jobs;
+        std::set<std::string> written;
+        bool acted = false;
+        std::filesystem::file_time_type began = std::filesystem::file_time_type::clock::now() - kFileClockLag;
         std::vector<ReadDelivery> reads;
         std::optional<Value> value;
         std::string error;
@@ -1662,7 +1672,50 @@ struct Server::State {
     }
 
     Value status_of(const BodyJob& job, const std::string& state) {
-        return object().set("job", job.name).set("body", number_of(job.body)).set("state", state).set("startMono", job.start_mono);
+        Value status = object().set("job", job.name).set("body", number_of(job.body)).set("state", state).set("startMono", job.start_mono);
+        name_written(status, job);
+        return status;
+    }
+
+    static void name_written(Value& reply, const BodyJob& job) {
+        if (job.written.empty()) return;
+        Value names = array();
+        for (const std::string& name : job.written) {
+            if (names.as_array().size() == kWrittenNamed) break;
+            names.push(name);
+        }
+        reply.set("wrote", std::move(names));
+        if (job.written.size() > kWrittenNamed) reply.set("wroteMore", number_of(job.written.size() - kWrittenNamed));
+        reply.set("wroteNote", kWroteNote);
+    }
+
+    std::string written_name(const std::filesystem::path& target) const {
+        const std::filesystem::path inside = target.lexically_normal().lexically_relative(options.workspace.lexically_normal());
+        return inside.empty() || *inside.begin() == ".." ? target.lexically_normal().generic_string() : inside.generic_string();
+    }
+
+    void collect_written(BodyJob& job) {
+        {
+            std::lock_guard guard(job.lock);
+            if (!job.acted) return;
+        }
+        const auto listed = proc::run({"git", "-C", options.workspace.string(), "ls-files", "-z", "-c", "-o", "--exclude-standard"}, options.workspace, {}, kWrittenListMs);
+        if (!listed.started || listed.timed_out || listed.exit_code != 0) return;
+        const std::string runs = written_name(job.owner->run_dir.parent_path()) + "/";
+        std::vector<std::string> found;
+        for (std::size_t at = 0; at < listed.out.size();) {
+            const std::size_t end = std::min(listed.out.find('\0', at), listed.out.size());
+            const std::string name = listed.out.substr(at, end - at);
+            at = end + 1;
+            if (name.empty() || name.starts_with(runs) || name.starts_with(".playwriter/")) continue;
+            std::error_code ec;
+            const std::filesystem::path target = options.workspace / name;
+            if (std::filesystem::is_symlink(target, ec) || !std::filesystem::is_regular_file(target, ec)) continue;
+            const auto changed = std::filesystem::last_write_time(target, ec);
+            if (!ec && changed >= job.began) found.push_back(name);
+        }
+        std::lock_guard guard(job.lock);
+        job.written.insert(found.begin(), found.end());
     }
 
     void settle_locked(BodyJob& job, const std::string& state, const Value& fields) {
@@ -1852,7 +1905,7 @@ struct Server::State {
             end = total;
         }
         if (from > end) from = end;
-        static const std::set<std::string> kStatusFields = {"job", "command", "state", "pid", "pidStart", "startMono", "startWall", "timeoutMs", "durMs", "body", "step", "error", "complete", "reason", "outputPath"};
+        static const std::set<std::string> kStatusFields = {"job", "command", "state", "pid", "pidStart", "startMono", "startWall", "timeoutMs", "durMs", "body", "step", "error", "complete", "reason", "outputPath", "wrote", "wroteMore", "wroteNote"};
         Value reply = object().set("ok", true);
         for (const json::Member& m : status->as_object()) {
             if (kStatusFields.count(m.first)) reply.set(m.first, m.second);
@@ -3944,6 +3997,7 @@ public:
         } catch (...) {
             result = object().set("ok", false).set("error", "the call failed");
         }
+        if (action) note_written(name, args, is_ok(result));
         job_->in_flight -= 1;
         job_->last_call_ms = Server::State::steady_ms();
         Value shown = logged_for(name, result);
@@ -3958,6 +4012,17 @@ public:
     }
 
 private:
+    void note_written(const std::string& name, const Value& args, bool succeeded) {
+        std::lock_guard guard(job_->lock);
+        job_->acted = true;
+        if (!succeeded) return;
+        const std::string op = name == "fs_op" ? Server::State::string_of(args, "op") : std::string();
+        const bool to_target = op == "cp" || op == "mv";
+        if (name != "write_file" && name != "edit_file" && !to_target) return;
+        const fs::path target(Server::State::string_of(args, to_target ? "to" : "path"));
+        if (!target.empty()) job_->written.insert(state_.written_name(target.is_absolute() ? target : state_.options.workspace / target));
+    }
+
     Server::State& state_;
     std::shared_ptr<Server::State::BodyJob> job_;
     std::shared_ptr<Server::State::Gate> gate_;
@@ -4110,6 +4175,7 @@ Value Server::State::run_code(const Value& args) {
                 gm::BodyControlsScope controls_scope(job->controls);
                 proc::OwnerScope owner(job->body, ledger);
                 auto outcome = runner(*logged, source, root, format_name);
+                collect_written(*job);
                 {
                     std::shared_lock guard(shared_gate->lock);
                     if (shared_gate->alive) {
@@ -4148,7 +4214,11 @@ Value Server::State::run_code(const Value& args) {
                     std::lock_guard list_guard(mu);
                     std::erase(bodies, job);
                 }
-                if (!job->value) return with_seq(object().set("ok", false).set("error", job->error).set("loads", array()));
+                if (!job->value) {
+                    Value failed = object().set("ok", false).set("error", job->error).set("loads", array());
+                    name_written(failed, *job);
+                    return with_seq(std::move(failed));
+                }
                 const Value delivered = model_reply(*job, *job->value);
                 const std::string text = delivered.is_string() ? delivered.as_string() : json::dump(delivered);
                 std::size_t length = gm::utf16_length(text);
@@ -4161,9 +4231,14 @@ Value Server::State::run_code(const Value& args) {
                     add_cut_run(result, text, length, s().log->dir(), "output", kOutputCap);
                 }
                 result.set("loads", array());
+                name_written(result, *job);
                 return with_seq(std::move(result));
             }
-            write_status(*job->owner, job->name, status_of(*job, "running"));
+            collect_written(*job);
+            {
+                std::lock_guard guard(job->lock);
+                if (!job->settled) write_status(*job->owner, job->name, status_of(*job, "running"));
+            }
             append("job", object().set("job", job->name).set("body", number_of(job->body)).set("state", "running"));
             publish_bodies();
             ensure_monitor();
@@ -4177,14 +4252,19 @@ Value Server::State::run_code(const Value& args) {
                     logged_calls.push(std::move(entry));
                 }
             }
-            return with_seq(object()
-                                .set("ok", true)
-                                .set("background", job->name)
-                                .set("job", job->name)
-                                .set("state", "running")
-                                .set("hint", "job_status({ job: \"" + job->name + "\", waitMs }) returns its state and, once it ends, its value")
-                                .set("logged", std::move(logged_calls))
-                                .set("loads", array()));
+            Value reply = object()
+                              .set("ok", true)
+                              .set("background", job->name)
+                              .set("job", job->name)
+                              .set("state", "running")
+                              .set("hint", "job_status({ job: \"" + job->name + "\", waitMs }) returns its state and, once it ends, its value and the files it wrote")
+                              .set("logged", std::move(logged_calls))
+                              .set("loads", array());
+            {
+                std::lock_guard guard(job->lock);
+                name_written(reply, *job);
+            }
+            return with_seq(std::move(reply));
         },
         [](const Value& r) { return logged_for("run_code", r); });
 }
