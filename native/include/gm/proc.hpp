@@ -39,6 +39,8 @@ Outcome run(const std::vector<std::string>& argv, const RunOptions& options);
 Outcome run(const std::vector<std::string>& argv, const std::filesystem::path& cwd = {},
             std::string_view stdin_text = {}, std::uint64_t timeout_ms = 0);
 
+std::vector<std::string> environment_with(const std::vector<std::pair<std::string, std::string>>& overrides);
+
 Outcome shell(std::string_view command, const std::filesystem::path& cwd = {}, std::uint64_t timeout_ms = 0,
               const std::vector<std::pair<std::string, std::string>>& env = {});
 

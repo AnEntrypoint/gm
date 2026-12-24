@@ -43,6 +43,8 @@ RunOptions plain_options(const std::filesystem::path& cwd, std::string_view stdi
 
 using Overrides = std::vector<std::pair<std::string, std::string>>;
 
+}
+
 std::vector<std::string> environment_with(const Overrides& overrides) {
     std::vector<std::string> entries;
 #if defined(_WIN32)
@@ -59,6 +61,8 @@ std::vector<std::string> environment_with(const Overrides& overrides) {
     for (const auto& [key, value] : overrides) entries.push_back(key + "=" + value);
     return entries;
 }
+
+namespace {
 
 RunOptions shell_options(const std::filesystem::path& cwd, std::uint64_t timeout_ms, const Overrides& env) {
     RunOptions options = plain_options(cwd, {}, timeout_ms);

@@ -52,6 +52,8 @@ struct RelayOptions {
     std::optional<UpdatePolicy> update;
 };
 
+std::optional<std::string> start_refusal();
+
 void append_run_log(const std::filesystem::path& file, std::string_view message);
 
 class Relay {
