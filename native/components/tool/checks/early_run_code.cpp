@@ -65,11 +65,12 @@ CheckResult check_early_run_code(const std::string& binary) {
                 result.failures.push_back("early finish: a finish sent before the first next_context got no reply in 10000 ms");
             } else {
                 finish_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - finish_started).count();
-                const json::Value body = parse_or_null(finish.get());
+                const std::string finish_text = finish.get();
+                const json::Value body = parse_or_null(finish_text);
                 const json::Value* ok = body.find("ok");
                 const json::Value* finished = body.find("finished");
                 if (ok == nullptr || !ok->is_bool() || !ok->as_bool() || finished == nullptr || !finished->is_bool() || !finished->as_bool())
-                    result.failures.push_back("early finish: the run did not end: " + json::dump(body).substr(0, 200));
+                    result.failures.push_back("early finish: the run did not end: " + json::dump(body).substr(0, 200) + " raw reply: " + finish_text.substr(0, 600));
             }
         }
         session.stop();

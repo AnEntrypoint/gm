@@ -27,6 +27,7 @@ inline constexpr PlaywriterHook kPlaywriterHooks[] = {
     {"launcher restores the last session only when PLAYWRITER_RESTORE_SESSION is 1", "bin/playwriter-project", "PLAYWRITER_RESTORE_SESSION === '1'"},
     {"launcher starts a browser only on a display", "bin/playwriter-project", "browsers run headful on a display"},
     {"launcher waits for a browser start while it makes progress, and stops one it gives up on", "bin/playwriter-project", "startOutcome"},
+    {"launcher starts the browser and asks again when a call finds it gone", "bin/playwriter-project", "answered no request on"},
     {"launcher starts the browser before it hands a call to playwriter", "bin/playwriter-project", "/__pwp/ready"},
     {"launcher hides the crash restore bubble", "bin/playwriter-project", "--hide-crash-restore-bubble"},
     {"launcher's playwriter child dies with a killed launcher", "bin/playwriter-project", "--pdeathsig"},

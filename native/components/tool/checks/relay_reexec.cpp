@@ -235,7 +235,8 @@ CheckResult check_relay_reexec(const std::string& binary) {
         const json::Value* ran = ran_reply ? &ran_env : nullptr;
         const json::Value ran_value = ran ? *ran : json::Value(json::Object{});
         const json::Value* ran_ok = ran_value.find("ok");
-        if (!(ran_ok && ran_ok->is_bool() && ran_ok->as_bool() && text_at(ran_value, "output") == "42"))
+        const json::Value* ran_output = value_at(ran_value, "output");
+        if (!(ran_ok && ran_ok->is_bool() && ran_ok->as_bool() && ran_output != nullptr && json::dump(*ran_output) == "42"))
             result.failures.push_back("run_code after the re-execution did not run: " + short_text(json::dump(ran_value)));
         const bool answered_again = session.await_reply(held_id, std::chrono::milliseconds(0)).has_value();
         const int answered = (held ? 1 : 0) + (answered_again ? 1 : 0);
