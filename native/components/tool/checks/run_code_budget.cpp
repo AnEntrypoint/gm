@@ -62,6 +62,7 @@ CheckResult check_run_code_budget(const std::string& binary) {
     long long matched_elapsed = -1;
     long long timed_out_elapsed = -1;
     long long capped_elapsed = -1;
+    long long waited_elapsed = -1;
     {
         HoldServer server(std::chrono::milliseconds(hold_ms), slow_line() + "\n");
         if (server.port() == 0) {
@@ -93,7 +94,15 @@ CheckResult check_run_code_budget(const std::string& binary) {
                 auto timed_out = std::async(std::launch::async, [&] {
                     return run_timed(session, json::Object{{"format", "esm"}, {"timeoutMs", 100000}, {"body", timeout_body}});
                 });
+                const std::string wait_body = "await gm.job_start({ job: 'budget-wait', command: 'sleep 14', timeoutMs: 600000 }); const ended = await gm.job_status({ job: 'budget-wait', waitMs: 60000 }); return { state: ended.state };";
+                auto waited = std::async(std::launch::async, [&] {
+                    return run_timed(session, json::Object{{"format", "esm"}, {"timeoutMs", 300000}, {"body", wait_body}});
+                });
                 const Timed spin_run = spin.get();
+                const Timed waited_run = waited.get();
+                waited_elapsed = waited_run.elapsed;
+                if (!absent(waited_run.reply, "background") || waited_elapsed < 13000 || text_at(output_of(waited_run.reply), "state") != "exited")
+                    result.failures.push_back("one wait: a job_status wait longer than the " + std::to_string(budget(100000)) + " ms cap did not answer in the same call, after " + std::to_string(waited_elapsed) + " ms: " + json::dump(waited_run.reply).substr(0, 300));
                 const Timed leaf_run = leaf.get();
                 const Timed matched_run = matched.get();
                 const Timed capped_run = capped.get();
@@ -143,7 +152,7 @@ CheckResult check_run_code_budget(const std::string& binary) {
     result.summary = "a " + std::to_string(budget(115000)) + " ms body with timeoutMs 300000 became a background run at " + std::to_string(capped_elapsed) + " ms (the foreground cap); a " + std::to_string(budget(65000)) + " ms JavaScript body with timeoutMs " + std::to_string(budget(100000)) + " returned in " + std::to_string(spin_elapsed) +
                      " ms; a fetch leaf held for " + std::to_string(hold_ms) + " ms ended in " + std::to_string(leaf_elapsed) + " ms with no old fixed limit; a " + std::to_string(fetch_ms) +
                      " ms fetch with a catastrophic match timed out in " + std::to_string(matched_elapsed) + " ms in one attempt; a " + std::to_string(fetch_ms) + " ms fetch that timed out ended in " +
-                     std::to_string(timed_out_elapsed) + " ms in one attempt (wall " + std::to_string(wall) + " s)";
+                     std::to_string(timed_out_elapsed) + " ms in one attempt; a job_status wait on a 14 s job answered in its own call after " + std::to_string(waited_elapsed) + " ms, past the cap (wall " + std::to_string(wall) + " s)";
     return result;
 }
 

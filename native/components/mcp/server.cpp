@@ -159,6 +159,7 @@ constexpr std::size_t kNoticePrdWindow = 5;
 constexpr std::size_t kRowsNamed = 5;
 constexpr double kDefaultBodyTimeoutMs = 100000;
 constexpr double kForegroundCapMs = 100000;
+constexpr double kAfterWaitMs = 20000;
 constexpr double kMaxWaitMs = 60000;
 
 template <typename T>
@@ -260,7 +261,7 @@ std::string run_code_description(const std::string& verb_names) {
            "gm.verbs({ name: 'read_file' }) returns just that verb's schema, gm.verbs({ names: true }) returns just "
            "the names, and an unknown name is an error. Wrap a call that may throw in gm.try(fn), which returns its value or { ok: false, error } as data, so one failure does not hide the rest of a batch. A failed call returns "
            "{ok:false, error} and does not stop the body. The body's return value, a string included, comes back in output. A body still "
-           "running after timeoutMs (default 100000; a larger value waits no longer than 100000, so the call returns before the 120 s call limit) becomes a background run: the call returns its "
+           "running after timeoutMs (default 100000; a larger value waits no longer than 100000, except while the body is inside job_status with waitMs, which holds the call for as long as it asks) becomes a background run: the call returns its "
            "job id at once, job_status with waitMs returns its value, and finish is refused while it runs unless "
            "stopBackground is true. A reply, and job_status of a background run, names in wrote the files that changed while the body ran; read them again before you edit them with the host's own tools. A wait for a job is one job_status call (waitMs with no ceiling; a reply that says running needs another job_status call to keep waiting). One step is one body: read the inputs in one Promise.all, decide in code, act "
            "with the independent writes in one Promise.all, and verify in the same body. The ten most-used verbs: "
@@ -1963,13 +1964,20 @@ struct Server::State {
         job->changed.notify_all();
     }
 
+    void end_hold(const std::shared_ptr<BodyJob>& job) {
+        std::lock_guard guard(job->lock);
+        const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(static_cast<long long>(kAfterWaitMs * clock_scale()));
+        if (job->hold_until > until) job->hold_until = until;
+        job->changed.notify_all();
+    }
+
     bool wait_for_body(std::unique_lock<std::mutex>& guard, BodyJob& job, std::chrono::milliseconds budget) {
         using clock = std::chrono::steady_clock;
         const auto start = clock::now();
         const auto ceiling = start + std::chrono::milliseconds(static_cast<long long>(kForegroundCapMs * clock_scale()));
-        const auto deadline = start + budget;
+        const auto deadline = std::min(ceiling, start + budget);
         while (!job.finished) {
-            const auto target = std::min(ceiling, std::max(deadline, job.hold_until));
+            const auto target = std::max(deadline, job.hold_until);
             if (clock::now() >= target) return false;
             job.changed.wait_until(guard, target, [&] { return job.finished; });
         }
@@ -3990,6 +3998,7 @@ public:
             result = object().set("ok", false).set("error", "the call failed");
         }
         if (action) note_written(name, args, is_ok(result));
+        if (name == "job_status") state_.end_hold(job_);
         job_->in_flight -= 1;
         job_->last_call_ms = Server::State::steady_ms();
         Value shown = logged_for(name, result);
