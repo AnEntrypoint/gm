@@ -701,9 +701,10 @@ CheckResult check_browser_session_default(const std::string&) {
         const auto restarted = context.run("start", 120000);
         if (restarted.exit_code != 0) inner.failures.push_back("start after the browser closed did not report a ready browser: " + restarted.err.substr(0, 300));
         const std::set<std::string> names = cookie_names_of(cdp(context, "get"));
-        if (!names.count("sess")) inner.failures.push_back("with PLAYWRITER_RESTORE_SESSION unset a session cookie did not survive a stop and start: the launcher must restore the last session by default (a caller's envDefaults are not applied by Claude Code, so the variable is not set there)");
+        if (!names.count("persistent")) inner.failures.push_back("with PLAYWRITER_RESTORE_SESSION unset a persistent cookie did not survive a stop and start");
+        if (names.count("sess")) inner.failures.push_back("with PLAYWRITER_RESTORE_SESSION unset the launcher restored the last session, so a restarted browser reopens tabs that no run owns");
     });
-    if (result.failures.empty()) result.summary = "with PLAYWRITER_RESTORE_SESSION unset a session cookie survives a stop and start, because the launcher restores the last session by default";
+    if (result.failures.empty()) result.summary = "with PLAYWRITER_RESTORE_SESSION unset a restarted browser keeps persistent cookies and does not restore the last session or its tabs";
     return result;
 }
 
