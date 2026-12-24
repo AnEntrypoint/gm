@@ -1,5 +1,7 @@
 diff --git a/bin/playwriter-project b/bin/playwriter-project
-index 94d4ad8..4f2ad0c 100644
+old mode 100644
+new mode 100755
+index 94d4ad8..c775b98
 --- a/bin/playwriter-project
 +++ b/bin/playwriter-project
 @@ -59,7 +59,12 @@ const IDLE_CHECK_MS = 2000;
@@ -153,7 +155,35 @@ index 94d4ad8..4f2ad0c 100644
    };
  
    const adopt = async () => {
-@@ -1036,6 +1126,11 @@ function runGate({ gate, debug }) {
+@@ -881,7 +971,7 @@ function runGate({ gate, debug }) {
+     return { closed: false, pid, reason: `browser pid ${pid} still answers on port ${debug} after the stop` };
+   };
+ 
+-  const proxyHttp = (req, res) => {
++  const proxyHttp = (req, res, retry = true) => {
+     const up = http.request(
+       { host: HOST, port: debug, method: req.method, path: req.url, headers: { ...req.headers, host: `${HOST}:${debug}` } },
+       (upRes) => {
+@@ -901,8 +991,16 @@ function runGate({ gate, debug }) {
+         });
+       },
+     );
+-    up.on('error', (error) => fail(res, error));
+-    req.pipe(up);
++    up.on('error', (error) => {
++      if (retry && req.method === 'GET' && !res.headersSent) {
++        log(`browser answered no request on ${debug} (${error.code ?? error.message}); starting it and asking again`);
++        chromeUp = false;
++        return ensureChrome().then(() => proxyHttp(req, res, false), (failure) => fail(res, failure));
++      }
++      fail(res, error);
++    });
++    if (req.method === 'GET') up.end();
++    else req.pipe(up);
+   };
+ 
+   const sessions = new Set();
+@@ -1036,6 +1134,11 @@ function runGate({ gate, debug }) {
        res.end('ok\n');
        return setTimeout(() => handOver('handed over to a newer launcher'), 50);
      }
@@ -165,7 +195,7 @@ index 94d4ad8..4f2ad0c 100644
      if (route === '/__pwp/pages') return respondJson(res, pagesPayload());
      if (route === '/__pwp/status') return respondJson(res, statusPayload({ pages: params.get('pages') !== '0' }));
      if (route === '/__pwp/close' && req.method === 'POST') return respondJson(res, closeFromCaller(params));
-@@ -1672,6 +1767,11 @@ function proxyMcp(ports, direct) {
+@@ -1672,6 +1775,11 @@ function proxyMcp(ports, direct) {
          ticket.socket = await gateLease();
          await markBusy(ticket.socket, 1);
          ticket.counted = true;
