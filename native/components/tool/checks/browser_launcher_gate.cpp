@@ -462,7 +462,7 @@ CheckResult check_browser_start_closing(const std::string&) {
         });
         const auto restarted = context.run("start", 120000);
         resume.join();
-        if (restarted.exit_code != 0 || restarted.err.find("browser ready") == std::string::npos) inner.failures.push_back("start while the closing browser was still exiting did not report a ready browser: " + restarted.err.substr(0, 300));
+        if (restarted.exit_code != 0 || restarted.err.find("browser ready") == std::string::npos) inner.failures.push_back("start while the closing browser was still exiting did not report a ready browser: " + restarted.err.substr(0, 300) + " gate log: " + support::tail_of(read_text(context.workspace / ".playwriter" / "gate.log"), 2500));
         if (cdp(context, "get").find("cookies ") == std::string::npos) inner.failures.push_back("the browser started after a closing one does not answer the debug port");
     });
     if (result.failures.empty()) result.summary = "a start while the browser of the profile is still closing (stopped for 3 s right after Browser.close) waits for the exit and then reports ready only for a browser that answers";
