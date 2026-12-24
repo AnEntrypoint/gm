@@ -66,19 +66,26 @@ const char* kOpenRunContext =
     "const gmNewPage = async (first, args) => { let last = null; for (let attempt = 0; attempt < 5; attempt += 1) { const order = [first, ...browser.contexts()].filter((c, i, all) => c && all.indexOf(c) === i); for (const c of order) { try { return await c.newPage(...args); } catch (e) { last = e; } } try { const fresh = await browser.newContext(); try { return await fresh.newPage(...args); } catch (e) { last = e; await fresh.close().catch(() => {}); } } catch (e) { last = e; } await sleep(200 * 2 ** attempt); } throw last || new Error('no browser context accepted a new page'); }; "
     "const idOf = async (p) => { const cdp = await p.context().newCDPSession(p); try { return (await cdp.send('Target.getTargetInfo')).targetInfo.targetId; } finally { await cdp.detach().catch(() => {}); } }; "
     "state.gmOpeners = state.gmOpeners || new WeakMap(); state.gmFollowed = state.gmFollowed || new WeakSet(); "
-    "const follow = (p) => { if (state.gmFollowed.has(p)) return; state.gmFollowed.add(p); p.on('popup', (child) => { state.gmOpeners.set(child, p); if (state.gmRunPages) state.gmRunPages.add(child); follow(child); idOf(child).then(claim).catch(() => {}); }); }; "
-    "const keptBy = (p, held) => { for (let q = p; q; q = state.gmOpeners.get(q)) if (held.has(q)) return true; return false; }; "
+    "const follow = (p) => { if (state.gmFollowed.has(p)) return; state.gmFollowed.add(p); p.on('popup', (child) => { state.gmOpeners.set(child, p); if (state.gmRunPages) state.gmRunPages.add(child); follow(child); idOf(child).then(claim).catch(() => {}); closeDropped(child).catch(() => {}); }); }; "
+    "state.gmHeld = state.gmHeld || new WeakSet(); "
+    "const keptBy = (p, held) => { for (let q = p; q; q = state.gmOpeners.get(q)) { if (held.has(q)) return true; if (state.gmHeld.has(q)) return false; } return false; }; "
     "state.gmWants = wantsPage; state.gmPruned = false; "
     "const heldPages = (value, held, seen, depth) => { if (!value || typeof value !== 'object' || seen.has(value) || depth > 4) return held; seen.add(value); if (typeof value.isClosed === 'function' && typeof value.goto === 'function') { held.add(value); return held; } if (typeof value.page === 'function') { try { held.add(value.page()); } catch (e) {} return held; } const items = value instanceof Map || value instanceof Set ? [...value.values()] : Array.isArray(value) || Object.getPrototypeOf(value) === null || value.constructor?.name === 'Object' ? Object.values(value) : []; for (const item of items) heldPages(item, held, seen, depth + 1); return held; }; "
-    "const closeUnheld = async (opened) => { const held = new Set([opened, state.gmAdopted]); if (state.gmWants) held.add(state.gmPage); const seen = new Set(); for (const key of Object.keys(state)) if (!key.startsWith('gm')) heldPages(state[key], held, seen, 0); for (const p of [...state.gmRunPages]) if (!keptBy(p, held)) { if (!p.isClosed()) await p.close().catch(() => {}); state.gmRunPages.delete(p); } }; "
+    "const heldInState = () => { const held = new Set(); const seen = new Set(); for (const key of Object.keys(state)) if (!key.startsWith('gm')) heldPages(state[key], held, seen, 0); for (const p of held) state.gmHeld.add(p); return held; }; "
+    "const heldWith = (opened) => { const held = heldInState(); held.add(opened); held.add(state.gmAdopted); if (state.gmWants) held.add(state.gmPage); return held; }; "
+    "const closeAll = async (pages) => { for (const p of pages) { if (!p.isClosed()) await p.close().catch(() => {}); state.gmRunPages.delete(p); } }; "
+    "const closeUnheld = async (opened) => { const held = heldWith(opened); await closeAll([...state.gmRunPages].filter((p) => !keptBy(p, held))); }; "
+    "const closeDropped = async (opened) => { if (!state.gmRunPages) return; const held = heldWith(opened); await closeAll([...state.gmRunPages].filter((p) => state.gmOpeners.has(p) && state.gmHeld.has(p) && !held.has(p))); }; "
     "const mine = async (p) => { try { const cdp = await p.context().newCDPSession(p); const { targetInfo } = await cdp.send('Target.getTargetInfo'); await cdp.detach(); return require('fs').readFileSync(claimDir + '/' + targetInfo.targetId + '/owner', 'utf8').trim() === String(claimOwner) && !borrowed(targetInfo.targetId); } catch (e) { return false; } }; "
     "if (!state.gmRunPages || (state.gmProject && !browser.contexts().includes(state.gmProject))) { state.gmRunPages = new Set(); for (const c of browser.contexts()) for (const p of c.pages()) if (await mine(p)) state.gmRunPages.add(p); } "
+    "const heldAtStart = heldInState(); "
+    "if (wantsPage && (!state.gmPage || state.gmPage.isClosed())) { const free = [...state.gmRunPages].filter((p) => !p.isClosed() && !heldAtStart.has(p) && !state.gmOpeners.has(p)).pop(); if (free) state.gmPage = free; } "
     "if (!state.gmProject || !browser.contexts().includes(state.gmProject) || (wantsPage && (!state.gmPage || state.gmPage.isClosed()))) { const got = await live(wantsPage); state.gmProject = got.home; state.gmPage = got.page; state.gmSpare = got.page; state.gmAdopted = got.adopted ? got.page : null; } "
     "state.gmRunPages = state.gmRunPages || new Set(); if (state.gmPage) state.gmRunPages.add(state.gmPage); "
     "for (const p of state.gmRunPages) if (!p.isClosed() && !state.gmFollowed.has(p) && !borrowed(await idOf(p).catch(() => ''))) follow(p); "
     "if (!state.gmRun || state.gmRunFor !== state.gmProject) { const home = state.gmProject; state.gmRun = home; state.gmRunFor = home; state.gmRun.setDefaultTimeout(60000); state.gmRun.setDefaultNavigationTimeout(10000); "
     "const owned = state.gmRunPages = state.gmRunPages || new Set(); "
-    "state.gmRunView = new Proxy(home, { get(target, key) { if (key === 'newPage') return async (...args) => { const spare = state.gmSpare; state.gmSpare = null; const page = spare && !spare.isClosed() && (spare.url() === 'about:blank' || spare.url().startsWith('chrome://new')) ? spare : await gmNewPage(state.gmProject, args); owned.add(page); follow(page); const cdp = await page.context().newCDPSession(page); const { targetInfo } = await cdp.send('Target.getTargetInfo'); await cdp.detach(); claim(targetInfo.targetId); if (!state.gmPage || state.gmPage.isClosed()) state.gmPage = page; if (!state.gmPruned) { state.gmPruned = true; await closeUnheld(page); } return page; }; const value = Reflect.get(target, key, target); return typeof value === 'function' ? value.bind(target) : value; } }); } } "
+    "state.gmRunView = new Proxy(home, { get(target, key) { if (key === 'newPage') return async (...args) => { const spare = state.gmSpare; state.gmSpare = null; const page = spare && !spare.isClosed() && (spare.url() === 'about:blank' || spare.url().startsWith('chrome://new')) ? spare : await gmNewPage(state.gmProject, args); owned.add(page); follow(page); const cdp = await page.context().newCDPSession(page); const { targetInfo } = await cdp.send('Target.getTargetInfo'); await cdp.detach(); claim(targetInfo.targetId); if (!state.gmPage || state.gmPage.isClosed()) state.gmPage = page; if (!state.gmPruned) { state.gmPruned = true; await closeUnheld(page); if (state.gmPage.isClosed()) state.gmPage = page; } return page; }; const value = Reflect.get(target, key, target); return typeof value === 'function' ? value.bind(target) : value; } }); } } "
     "var page = state.gmPage; context = state.gmRunView; ";
 const char* kPagesCode =
     "const cdp = await browser.newBrowserCDPSession(); const { targetInfos } = await cdp.send('Target.getTargets'); "
@@ -122,12 +129,44 @@ bool identifier_char(char c) {
     return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || c == '$';
 }
 
+bool quoted_whole(const std::string& code, std::size_t at, std::size_t end) {
+    if (at == 0 || end >= code.size()) return false;
+    const char quote = code[at - 1];
+    return (quote == '\'' || quote == '"' || quote == '`') && code[end] == quote;
+}
+
+bool at_top_level(const std::string& code, std::size_t end) {
+    int depth = 0;
+    char quote = 0;
+    for (std::size_t i = 0; i < end; ++i) {
+        const char c = code[i];
+        if (quote != 0) {
+            if (c == '\\') ++i;
+            else if (c == quote || (c == '\n' && quote != '`')) quote = 0;
+            continue;
+        }
+        if (c == '\'' || c == '"' || c == '`') quote = c;
+        else if (c == '{' || c == '(' || c == '[') ++depth;
+        else if (c == '}' || c == ')' || c == ']') --depth;
+    }
+    return depth == 0 && quote == 0;
+}
+
+bool set_from_new_page(const std::string& code, std::size_t end) {
+    std::string next;
+    for (std::size_t i = end; i < code.size() && next.size() < 32; ++i) {
+        if (std::isspace(static_cast<unsigned char>(code[i])) == 0) next += code[i];
+    }
+    return next.starts_with("=awaitcontext.newPage(");
+}
+
 bool names_page(const std::string& code) {
     constexpr std::string_view word = "page";
     for (std::size_t at = code.find(word); at != std::string::npos; at = code.find(word, at + 1)) {
         const bool starts = at == 0 || (!identifier_char(code[at - 1]) && code[at - 1] != '.');
         const std::size_t end = at + word.size();
-        if (starts && (end == code.size() || !identifier_char(code[end]))) return true;
+        if (!starts || (end < code.size() && identifier_char(code[end])) || quoted_whole(code, at, end)) continue;
+        return !(set_from_new_page(code, end) && at_top_level(code, at));
     }
     return false;
 }

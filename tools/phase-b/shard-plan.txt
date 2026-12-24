@@ -19,6 +19,8 @@ check-dead-symbols 8
 check-body-reexec 1
 check-update-keeps-browser 1
 check-browser-close-popups 3
+check-browser-spare-tabs 1
+check-start-refusal 2
 check-inflight-cap 8
 check-browser-tabs-owner 8
 check-browser-start-reason 4

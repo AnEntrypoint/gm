@@ -83,6 +83,7 @@ bool resendable_call(const json::Value& message) {
 }
 
 constexpr std::uint64_t kStartCheckMs = 20000;
+constexpr const char* kHoldAskedVariable = "GMNEW_HOLD_ASKED";
 constexpr std::chrono::milliseconds kHoldAnswerMs{2000};
 const std::chrono::milliseconds kInstallPoll{static_cast<std::int64_t>(2000 * clock_scale())};
 #if defined(_WIN32)
@@ -97,9 +98,16 @@ struct StartCheck {
     long long core_ms = 0;
 };
 
+proc::RunOptions hold_asked_options() {
+    proc::RunOptions options;
+    options.timeout_ms = kStartCheckMs;
+    options.env = proc::environment_with({{kHoldAskedVariable, "1"}});
+    return options;
+}
+
 bool starts_cleanly(const std::filesystem::path& binary, long long& elapsed_ms) {
     const auto began = std::chrono::steady_clock::now();
-    const gm::proc::Outcome outcome = gm::proc::run({binary.string(), "--version"}, {}, {}, kStartCheckMs);
+    const gm::proc::Outcome outcome = gm::proc::run({binary.string(), "--version"}, hold_asked_options());
     elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began).count();
     return outcome.started && !outcome.timed_out && outcome.exit_code == 0 && !outcome.out.empty();
 }
@@ -195,6 +203,52 @@ Relay::~Relay() {
     }
     if (!gone) host_closed();
 }
+
+#if defined(_WIN32)
+std::optional<std::string> start_refusal() {
+    return std::nullopt;
+}
+#else
+namespace {
+
+bool serves_as_relay(long long pid) {
+    const std::vector<std::string> command = proc::command_of(pid);
+    return !command.empty() && std::filesystem::path(command.front()).filename() == executable_name() && std::find(command.begin(), command.end(), "serve") != command.end();
+}
+
+std::string held_by(long long pid) {
+    const std::vector<std::string> command = proc::command_of(pid);
+    for (std::size_t i = 0; i < std::min<std::size_t>(command.size(), 4); ++i) {
+        if (std::filesystem::path(command[i]).filename() == "playwriter-project") return "a browser";
+        if (command[i] == "gm-job") return "a running job";
+    }
+    return {};
+}
+
+}
+
+std::optional<std::string> start_refusal() {
+    const std::filesystem::path self = proc::current_executable();
+    if (std::getenv(kHoldAskedVariable) != nullptr || self.filename() != core_executable_name() || !install_root_of(self.parent_path())) return std::nullopt;
+    std::map<long long, long long> parents;
+    for (const proc::ProcessRow& row : proc::process_table()) parents[row.pid] = row.parent;
+    const auto parent_of = [&parents](long long pid) {
+        const auto found = parents.find(pid);
+        return found == parents.end() ? 0LL : found->second;
+    };
+    long long relay = parent_of(::getpid());
+    while (relay > 1 && !serves_as_relay(relay)) relay = parent_of(relay);
+    if (relay <= 1) return std::nullopt;
+    for (const auto& [pid, parent] : parents) {
+        long long above = parent;
+        while (above > 1 && above != relay) above = parent_of(above);
+        if (above != relay) continue;
+        if (const std::string held = held_by(pid); !held.empty())
+            return "the run of relay " + std::to_string(relay) + " holds " + held + " (pid " + std::to_string(pid) + "), and that relay's build does not ask its run before it changes builds; it stays on its build";
+    }
+    return std::nullopt;
+}
+#endif
 
 void append_run_log(const std::filesystem::path& file, std::string_view message) {
     if (file.empty()) return;

@@ -6,6 +6,7 @@
 #include "gm/host/cli.hpp"
 #include "gm/host/install.hpp"
 #include "gm/host/options.hpp"
+#include "gm/host/relay.hpp"
 #include "gm/host/update.hpp"
 
 namespace {
@@ -81,6 +82,10 @@ int main(int argc, char** argv) {
     if (args.mode == "playwriter-cache") return gm::host::run_playwriter_cache(args);
     if (args.mode == "uninstall") return gm::host::run_uninstall_command(args);
     if (args.mode == "--version") {
+        if (const auto refusal = gm::host::start_refusal()) {
+            std::cerr << "gm-core: not started: " << *refusal << "\n";
+            return 1;
+        }
         std::cout << gm::host::kBuildVersion << " (" << gm::host::kBuildCommit << ") " << gm::host::kBuildCommitTime << "\n";
         return 0;
     }
