@@ -594,7 +594,7 @@ CheckResult check_browser_idle_handover(const std::string&) {
 CheckResult check_browser_last_window(const std::string&) {
     if (std::getenv("DISPLAY") == nullptr) {
         CheckResult skipped;
-        skipped.summary = "skipped: needs a display, since the launcher starts a headless browser without one";
+        skipped.summary = "skipped: needs a display, since the launcher starts no browser without one";
         return skipped;
     }
     CheckResult result = with_started_gate("last-window", {"PLAYWRITER_START_HOLD_MS=60000"}, [](const StartedGate& gate, const Context& context, CheckResult& inner) {
