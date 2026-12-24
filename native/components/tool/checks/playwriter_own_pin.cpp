@@ -30,10 +30,14 @@ std::string pin_in_use(const fs::path& pw) {
     return fs::read_symlink(pw / "current", ec).filename().string();
 }
 
-void point_playwriter(const fs::path& pw, const std::string& version) {
+bool use_old_playwriter(const fs::path& pw, const fs::path& kept) {
     std::error_code ec;
+    const fs::path old_version = pw / "versions" / kOldPin;
+    fs::remove_all(old_version, ec);
+    const auto copied = proc::run({"cp", "-a", kept.string(), old_version.string()}, pw, {}, 600000);
     fs::remove(pw / "current", ec);
-    fs::create_directory_symlink(fs::path("versions") / version, pw / "current", ec);
+    fs::create_directory_symlink(fs::path("versions") / kOldPin, pw / "current", ec);
+    return copied.started && copied.exit_code == 0 && fs::exists(pw / "current" / "node_modules", ec);
 }
 
 }
@@ -63,26 +67,23 @@ CheckResult check_playwriter_own_pin([[maybe_unused]] const std::string& binary)
     const fs::path pw = install / "pw";
     const fs::path build = install / "versions" / stamp;
     const fs::path pinned = pw / "versions" / kPlaywriterPin;
-    const fs::path old_version = pw / "versions" / kOldPin;
+    const fs::path kept = scratch / "old-playwriter";
     const fs::path workspace = scratch / "ws";
     std::string error;
     expect(stage_build(build, fs::path(binary).parent_path(), repo, stamp, stamp, error), "could not stage the build: " + error);
     stage_playwriter(installed, pw, ec);
     expect(!ec, "could not stage playwriter: " + ec.message());
     expect(fs::is_directory(pinned, ec), "the installed playwriter has no version " + std::string(kPlaywriterPin));
-    const auto copied = proc::run({"cp", "-a", pinned.string(), old_version.string()}, scratch, {}, 600000);
+    const auto copied = proc::run({"cp", "-a", pinned.string(), kept.string()}, scratch, {}, 600000);
     expect(copied.started && copied.exit_code == 0, "could not copy the playwriter: " + failure_text(copied));
-    std::ofstream(old_version / "gm-pin") << kOldPin << "\n";
-    std::ofstream(old_version / "bin" / "playwriter-project") << "console.error('gm-old-launcher-ran');\nprocess.exit(1);\n";
-    point_playwriter(pw, kOldPin);
+    std::ofstream(kept / "gm-pin") << kOldPin << "\n";
+    std::ofstream(kept / "bin" / "playwriter-project") << "console.error('gm-old-launcher-ran');\nprocess.exit(1);\n";
     fs::create_directory_symlink(fs::path("versions") / stamp, install / "current", ec);
 
     for (const std::string& pinned_state : {std::string("present"), std::string("deleted")}) {
         if (!result.failures.empty()) break;
-        if (pinned_state == "deleted") {
-            fs::remove_all(pinned, ec);
-            point_playwriter(pw, kOldPin);
-        }
+        if (pinned_state == "deleted") fs::remove_all(pinned, ec);
+        expect(use_old_playwriter(pw, kept), "could not put the older playwriter in place");
         long long gate = 0;
         Session session(std::vector<std::string>{"env", "GMNEW_AUTO_UPDATE=0", (install / "current" / "gm").string(), "serve", "--workspace", workspace.string(), "--run-dir",
                                                  (workspace / "runs" / pinned_state).string()},
@@ -107,7 +108,7 @@ CheckResult check_playwriter_own_pin([[maybe_unused]] const std::string& binary)
         const fs::path manifest = scratch / "manifest.json";
         std::ofstream(manifest) << R"({"version":"ffff999-1","commit":"dddddddddddddddddddddddddddddddddddddddd","built":"2026-12-14T00:00:00Z","repo":"AnEntrypoint/gm","assets":{}})";
         const std::vector<std::string> update{"env", "HOME=" + scratch.string(), "GMNEW_UPDATE_URL=file://" + manifest.string(), (build / "gm").string(), "update"};
-        point_playwriter(pw, kOldPin);
+        expect(use_old_playwriter(pw, kept), "could not put the older playwriter in place");
         fs::create_directories(install / "versions" / "newer", ec);
         point(install, "newer");
         const auto replaced = proc::run(update, scratch, {}, 600000);
@@ -116,14 +117,16 @@ CheckResult check_playwriter_own_pin([[maybe_unused]] const std::string& binary)
 
         point(install, stamp);
         fs::remove_all(pinned, ec);
-        point_playwriter(pw, kOldPin);
+        expect(use_old_playwriter(pw, kept), "could not put the older playwriter in place");
         std::vector<proc::Outcome> outcomes(kUpdatersAtOnce);
         std::vector<std::thread> updaters;
         for (proc::Outcome& outcome : outcomes) updaters.emplace_back([&outcome, &update, &scratch] { outcome = proc::run(update, scratch, {}, 600000); });
         for (std::thread& updater : updaters) updater.join();
+        std::string said;
+        for (const proc::Outcome& outcome : outcomes) said += (outcome.out + outcome.err).substr(0, 500) + " | ";
         for (const proc::Outcome& outcome : outcomes)
             expect(outcome.started && !contains(outcome.out + outcome.err, "did not follow the pin"), "an update beside others did not follow the pin: " + (outcome.out + outcome.err).substr(0, 500));
-        expect(pin_in_use(pw) == kPlaywriterPin, "after the installed build's updates pw/current names " + pin_in_use(pw));
+        expect(pin_in_use(pw) == kPlaywriterPin, "after the installed build's updates pw/current names " + pin_in_use(pw) + "; they said: " + said);
         expect(fs::exists(pinned / "bin" / "playwriter-project", ec), "the pinned playwriter was not rebuilt");
     }
     fs::remove_all(scratch, ec);
