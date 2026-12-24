@@ -26,6 +26,7 @@ CheckResult check_run_output(const std::string& binary) {
         {"return '{\"a\":1}';", "\"{\\\"a\\\":1}\""},
         {"return 7;", "7"},
         {"return false;", "false"},
+        {"return null;", "null"},
         {"return { a: ['b'] };", "{\"a\":[\"b\"]}"},
     };
     {

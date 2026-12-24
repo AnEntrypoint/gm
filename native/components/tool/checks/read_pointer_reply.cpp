@@ -30,7 +30,9 @@ std::string last_text(const json::Value& reply) {
         const json::Value* part = block.find("text");
         if (part != nullptr && part->is_string()) text = part->as_string();
     }
-    return text;
+    const auto envelope = json::parse(text);
+    const json::Value* output = envelope ? envelope->find("output") : nullptr;
+    return output != nullptr && output->is_string() ? output->as_string() : text;
 }
 
 bool is_pointer(const std::string& text) {

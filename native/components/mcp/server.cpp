@@ -4225,7 +4225,7 @@ Value Server::State::run_code(const Value& args) {
                 std::size_t length = gm::utf16_length(text);
                 json::Value result(json::Object{});
                 result.set("ok", true);
-                if ((delivered.is_object() || delivered.is_array() || delivered.is_string()) && length <= kOutputCap) {
+                if (length <= kOutputCap) {
                     result.set("output", delivered);
                     result.set("truncated", false);
                 } else {
