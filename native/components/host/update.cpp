@@ -612,6 +612,13 @@ UpdateLock lock_file_exclusive(const fs::path& file) {
 
 }
 
+std::optional<UpdateLock> acquire_file_lock(const fs::path& file) {
+    UpdateLock held = lock_file_exclusive(file);
+    if (!held.valid()) return std::nullopt;
+    record_lock_owner(file);
+    return held;
+}
+
 std::optional<UpdateLock> acquire_update_lock(const fs::path& install_dir) {
     const fs::path lock = install_dir / kLockName;
     std::error_code ec;
@@ -620,10 +627,7 @@ std::optional<UpdateLock> acquire_update_lock(const fs::path& install_dir) {
         if (ec || fs::file_time_type::clock::now() - modified < kLockStale) return std::nullopt;
         fs::remove_all(lock, ec);
     }
-    UpdateLock held = lock_file_exclusive(install_dir / kLockFileName);
-    if (!held.valid()) return std::nullopt;
-    record_lock_owner(install_dir / kLockFileName);
-    return held;
+    return acquire_file_lock(install_dir / kLockFileName);
 }
 
 UpdatePolicy policy_from_environment(const fs::path& install_dir) {
@@ -999,7 +1003,9 @@ UpdateResult update_now(const UpdatePolicy& policy) {
     result.from = policy.current_version;
     try {
         UpdateResult done = update_once(policy, result);
-        if (const auto root = install_root_of(policy.install_dir)) {
+        const auto root = install_root_of(policy.install_dir);
+        const std::string linked = root ? linked_version(*root) : std::string();
+        if (root && (linked.empty() || linked == policy.install_dir.filename().string())) {
             const PlaywriterFollow follow = follow_playwriter(*root);
             if (follow.error) {
                 done.ok = false;

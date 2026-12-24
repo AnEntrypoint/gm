@@ -327,7 +327,7 @@ McpVerbs::McpVerbs(Options options) : impl_(std::make_unique<Impl>()) {
     }
     for (ServerSpec& spec : specs) {
         const std::string name = spec.name;
-        auto client = std::make_unique<StdioClient>(std::move(spec), options.depth, impl_->emit);
+        auto client = std::make_unique<StdioClient>(std::move(spec), options.depth, impl_->emit, options.resolve_argv);
         if (!options.tool_cache.empty()) {
             if (auto tools = read_tool_cache(options.tool_cache / (name + ".json"))) client->preload_tools(std::move(*tools));
         }
