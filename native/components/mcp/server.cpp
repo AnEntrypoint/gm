@@ -1707,7 +1707,7 @@ struct Server::State {
             const std::size_t end = std::min(listed.out.find('\0', at), listed.out.size());
             const std::string name = listed.out.substr(at, end - at);
             at = end + 1;
-            if (name.empty() || name.starts_with(runs) || name.starts_with(".playwriter/")) continue;
+            if (name.empty() || name.starts_with(runs) || name.starts_with(".playwriter/") || name.starts_with(".gm/run-code/")) continue;
             std::error_code ec;
             const std::filesystem::path target = options.workspace / name;
             if (std::filesystem::is_symlink(target, ec) || !std::filesystem::is_regular_file(target, ec)) continue;
