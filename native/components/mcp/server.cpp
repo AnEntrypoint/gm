@@ -259,7 +259,7 @@ std::string run_code_description(const std::string& verb_names) {
            ". gm.verbs() returns each verb's description and input schema as data. "
            "gm.verbs({ name: 'read_file' }) returns just that verb's schema, gm.verbs({ names: true }) returns just "
            "the names, and an unknown name is an error. Wrap a call that may throw in gm.try(fn), which returns its value or { ok: false, error } as data, so one failure does not hide the rest of a batch. A failed call returns "
-           "{ok:false, error} and does not stop the body. The body's return value comes back as JSON. A body still "
+           "{ok:false, error} and does not stop the body. The body's return value, a string included, comes back in output. A body still "
            "running after timeoutMs (default 100000; a larger value waits no longer than 100000, so the call returns before the 120 s call limit) becomes a background run: the call returns its "
            "job id at once, job_status with waitMs returns its value, and finish is refused while it runs unless "
            "stopBackground is true. A reply, and job_status of a background run, names in wrote the files that changed while the body ran; read them again before you edit them with the host's own tools. A wait for a job is one job_status call (waitMs with no ceiling; a reply that says running needs another job_status call to keep waiting). One step is one body: read the inputs in one Promise.all, decide in code, act "
@@ -2904,15 +2904,7 @@ struct Server::State {
         Value carried = out;
         if (handover_notice_) carried.set("handover", *handover_notice_);
         Value content = array();
-        const Value* text_output = out.find("output");
-        if (name == "run_code" && text_output != nullptr && text_output->is_string()) {
-            Value shell = carried;
-            shell.set("output", "[the output is the text block after this one]");
-            content.push(object().set("type", "text").set("text", json::dump(shell)));
-            content.push(object().set("type", "text").set("text", text_output->as_string()));
-        } else {
-            content.push(object().set("type", "text").set("text", json::dump(carried)));
-        }
+        content.push(object().set("type", "text").set("text", json::dump(carried)));
         if (handover_notice_) {
             content.push(object().set("type", "text").set("text", *handover_notice_));
             handover_notice_.reset();

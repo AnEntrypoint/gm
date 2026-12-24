@@ -261,12 +261,7 @@ inline json::Value reply_envelope(const json::Value& reply) {
     if (first_text == nullptr || !first_text->is_string()) return json::Object{};
     auto parsed = json::parse(first_text->as_string());
     if (!parsed) return json::Object{};
-    json::Value envelope = *parsed;
-    if (content->as_array().size() > 1) {
-        const json::Value* second = content->as_array()[1].find("text");
-        if (second != nullptr && second->is_string()) envelope.set("output", second->as_string());
-    }
-    return envelope;
+    return *parsed;
 }
 
 inline json::Value envelope_of(const json::Value& reply) {
@@ -278,12 +273,8 @@ inline json::Value envelope_of(const json::Value& reply) {
     if (!parsed) return json::Object{{"ok", false}, {"error", "run_code reply was not JSON: " + text.substr(0, 200)}};
     json::Value envelope = *parsed;
     const json::Value* output = envelope.find("output");
-    const bool placeholder = output != nullptr && output->is_string() && output->as_string() == "[the output is the text block after this one]";
-    if (placeholder && content->as_array().size() > 1) {
-        const json::Value* second = content->as_array()[1].find("text");
-        const std::string value = second != nullptr && second->is_string() ? second->as_string() : std::string();
-        if (auto value_json = json::parse(value)) envelope.set("output", *value_json);
-        else envelope.set("output", value);
+    if (output != nullptr && output->is_string()) {
+        if (auto value_json = json::parse(output->as_string())) envelope.set("output", *value_json);
     }
     return envelope;
 }
