@@ -58,6 +58,11 @@ CheckResult check_job_status_cancel(const std::string& binary) {
             const std::string output = text_at(status, "output");
             if (state != "exited") result.failures.push_back("the job did not keep running to its end after the cancel: state " + state);
             if (output.find("done") == std::string::npos) result.failures.push_back("the job output is missing after the cancel: " + json::dump(status).substr(0, 200));
+#if defined(__linux__)
+            tool_text(session, "run_code", json::Object{{"body", "return await gm.job_start({ job: 'wrapped', command: \"timeout 300 sh -c 'echo $$ > wrapped.pid; sleep 300'\" });"}});
+            const std::string stop_wrapped = tool_text(session, "run_code", json::Object{{"body", "await gm.run_shell({ command: 'while [ ! -s wrapped.pid ]; do sleep 0.05; done' }); await gm.job_stop({ job: 'wrapped' }); return (await gm.run_shell({ command: 'sleep 3; s=$(ps -o stat= -p $(cat wrapped.pid)); case \"$s\" in \"\"|Z*) echo WRAPPED-GONE;; *) echo WRAPPED-ALIVE; kill $(cat wrapped.pid);; esac' })).output;"}});
+            if (stop_wrapped.find("WRAPPED-GONE") == std::string::npos) result.failures.push_back("job_stop left the process under a timeout wrapper running: " + stop_wrapped.substr(0, 200));
+#endif
             const double waited = std::chrono::duration<double>(std::chrono::steady_clock::now() - cancelled_at).count();
             result.summary = "a cancelled job_status wait inside run_code got no reply, its cancel named the client, and the job ran on and answered by id " + std::to_string(waited) + " s after the cancel with state " + state;
         }

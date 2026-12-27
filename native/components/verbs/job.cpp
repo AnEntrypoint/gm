@@ -173,14 +173,14 @@ Spawned spawn_shell_job(const std::string& command, const std::filesystem::path&
 #else
 
 void kill_group(int pid) {
-    if (::kill(-pid, SIGTERM) != 0) return;
+    proc::signal_session(pid, SIGTERM);
     std::thread([pid] {
         std::this_thread::sleep_for(std::chrono::milliseconds(kill_grace_ms));
-        ::kill(-pid, SIGKILL);
+        proc::signal_session(pid, SIGKILL);
     }).detach();
 }
 
-void kill_group_now(int pid) { ::kill(-pid, SIGKILL); }
+void kill_group_now(int pid) { proc::signal_session(pid, SIGKILL); }
 
 Spawned spawn_shell_job(const std::string& command, const std::filesystem::path& cwd, const std::filesystem::path& out, const std::filesystem::path& exit_file) {
     Spawned result;
@@ -210,8 +210,7 @@ Spawned spawn_shell_job(const std::string& command, const std::filesystem::path&
     posix_spawn_file_actions_addchdir_np(&actions, cwd.c_str());
     posix_spawnattr_t attributes;
     posix_spawnattr_init(&attributes);
-    posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETPGROUP);
-    posix_spawnattr_setpgroup(&attributes, 0);
+    posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSID);
     pid_t pid = -1;
     int rc = posix_spawn(&pid, shell.c_str(), &actions, &attributes, argv, envp.data());
     posix_spawn_file_actions_destroy(&actions);

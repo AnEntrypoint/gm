@@ -274,16 +274,19 @@ CheckResult check_skill_reload(const std::string& binary) {
                 const json::Value* changed = edited.back().find("skillChanged");
                 if (changed == nullptr || !changed->as_bool(false)) result.failures.push_back("a real skill edit did not report the skill changed");
             }
-            const std::string edited_reply = session.body("return 1;");
-            if (edited_reply.find("first verb of your next run_code must be gm.read_file({ path: 'skill://gm/SKILL.md' })") == std::string::npos) result.failures.push_back("the refusal does not name the read verb inline: " + edited_reply.substr(0, 200));
-            if (edited_reply.find("changed since this run read it") == std::string::npos) result.failures.push_back("the next run_code after a real edit was not refused with the changed-skill reason: " + edited_reply.substr(0, 200));
+            const auto run_return = [&] { return tool_text(session, "run_code", json::Object{{"body", "return 1;"}}); };
+            const std::string edited_reply = run_return();
+            if (edited_reply.find("refused") != std::string::npos) result.failures.push_back("the first run_code after a real skill edit was refused: " + edited_reply.substr(0, 200));
+            if (edited_reply.find("changed since this run read it") == std::string::npos) result.failures.push_back("the reply after a real skill edit does not say the skill changed: " + edited_reply.substr(0, 200));
+            if (edited_reply.find("skill-reload scratch edit") == std::string::npos) result.failures.push_back("the reply after a real skill edit does not carry the new skill text");
+            if (run_return().find("skill-reload scratch edit") != std::string::npos) result.failures.push_back("the new skill text was sent twice");
         }
         session.stop();
     }
     std::error_code ignored;
     fs::remove_all(sandbox, ignored);
     const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-    result.summary = "a path-only move restarts the worker with the skill unchanged and no refusal; a real skill edit restarts it with skillChanged set, and the next run_code is refused once with the changed-skill reason (wall " + std::to_string(wall) + " s)";
+    result.summary = "a path-only move restarts the worker with the skill unchanged and no refusal; a real skill edit restarts it with skillChanged set, and the next run_code runs and carries the new skill text once (wall " + std::to_string(wall) + " s)";
 #else
     result.summary = "not measured: the reload witness reads /proc, which this platform does not have";
 #endif

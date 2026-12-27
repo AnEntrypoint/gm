@@ -91,7 +91,7 @@ void kill_tree(long long pid) {
 #if defined(_WIN32)
     run({"taskkill", "/PID", std::to_string(pid), "/T", "/F"});
 #else
-    ::kill(-static_cast<pid_t>(pid), SIGKILL);
+    signal_session(pid, SIGKILL);
 #endif
 }
 
@@ -278,6 +278,24 @@ OwnerScope::~OwnerScope() {
     current_ledger = previous_ledger_;
 }
 
+#if !defined(_WIN32)
+void signal_session(long long leader, int signal_number) {
+    if (leader <= 1) return;
+    const int passes = signal_number == SIGKILL ? 5 : 1;
+    for (int pass = 0; pass < passes; ++pass) {
+        std::vector<pid_t> members;
+        for (const ProcessRow& row : process_table()) {
+            const pid_t member = static_cast<pid_t>(row.pid);
+            if (row.pid != leader && !row.zombie && ::getsid(member) == static_cast<pid_t>(leader)) members.push_back(member);
+        }
+        ::kill(-static_cast<pid_t>(leader), signal_number);
+        for (const pid_t member : members) ::kill(member, signal_number);
+        if (members.empty()) break;
+        if (pass + 1 < passes) ::usleep(10000);
+    }
+}
+#endif
+
 void kill_owned(Owner owner) {
     std::lock_guard guard(registry_mutex);
     for (const auto& [entry_owner, pid] : registry) {
@@ -368,7 +386,7 @@ static bool group_has_member_besides_leader(pid_t leader) {
 static void kill_group_after_leavers(pid_t leader) {
     const auto until = Clock::now() + kLeaveGroupGrace;
     while (group_has_member_besides_leader(leader) && Clock::now() < until) std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    ::kill(-leader, SIGKILL);
+    signal_session(leader, SIGKILL);
 }
 
 static Outcome run_impl(const std::vector<std::string>& argv, const RunOptions& options, bool reap_children) {
@@ -390,8 +408,7 @@ static Outcome run_impl(const std::vector<std::string>& argv, const RunOptions& 
 
     posix_spawnattr_t attr;
     posix_spawnattr_init(&attr);
-    posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP);
-    posix_spawnattr_setpgroup(&attr, 0);
+    posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSID);
 
     std::vector<char*> args;
     for (const auto& a : argv) args.push_back(const_cast<char*>(a.c_str()));
@@ -443,7 +460,7 @@ static Outcome run_impl(const std::vector<std::string>& argv, const RunOptions& 
         if (timeout_ms > 0) {
             auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count();
             if (left <= 0) {
-                ::kill(-pid, options.kill_signal > 0 ? options.kill_signal : SIGKILL);
+                signal_session(pid, options.kill_signal > 0 ? options.kill_signal : SIGKILL);
                 outcome.timed_out = true;
                 break;
             }
@@ -494,7 +511,7 @@ static Outcome run_impl(const std::vector<std::string>& argv, const RunOptions& 
             info.si_pid = 0;
             ::waitid(P_PID, pid, &info, WEXITED | WNOHANG | WNOWAIT);
         }
-        ::kill(-pid, SIGKILL);
+        signal_session(pid, SIGKILL);
     }
     while (::waitid(P_PID, pid, &info, WEXITED | WNOWAIT) < 0 && errno == EINTR) {}
     if (reap_children) kill_group_after_leavers(pid);

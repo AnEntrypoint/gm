@@ -91,6 +91,9 @@ private:
 };
 
 void kill_owned(Owner owner);
+#if !defined(_WIN32)
+void signal_session(long long leader, int signal_number);
+#endif
 void reap_ledger(const std::filesystem::path& ledger);
 void reap_ledgers(const std::filesystem::path& dir);
 

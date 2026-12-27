@@ -787,7 +787,7 @@ struct Server::State {
     bool gm_skill_read = false;
     std::string gm_skill_served_digest_;
     bool gm_skill_full_due_ = false;
-    std::string skill_change_;
+    std::string skill_update_;
     std::string skill_refusal_;
     std::optional<std::string> handover_notice_;
     Value client_info_ = Value(nullptr);
@@ -1240,9 +1240,9 @@ struct Server::State {
                 const std::optional<std::string> was = skill_digest_read_by_this_host(history);
                 const bool changed = read_before && now && was && *now != *was;
                 const bool unverified = read_before && !(now && was);
-                gm_skill_read = read_before && !changed && !unverified;
-                if (changed) skill_change_ = "skill://gm/SKILL.md changed since this run read it (" + *was + " -> " + *now + ")";
-                if (unverified) skill_change_ = "skill://gm/SKILL.md was read before its text was fingerprinted, so it is read again";
+                gm_skill_read = read_before;
+                if (changed) skill_update_ = "skill://gm/SKILL.md changed since this run read it (" + *was + " -> " + *now + ")";
+                if (unverified) skill_update_ = "skill://gm/SKILL.md was read before its text was fingerprinted";
                 if (std::string line = handover_line(options.restart_reason); !line.empty()) handover_notice_ = line;
                 append("restart", object()
                                       .set("reason", options.restart_reason)
@@ -2844,9 +2844,8 @@ struct Server::State {
     }
     std::string skill_refusal_text() {
         const auto found = skill_file_of(kGmSkillUri);
-        const std::string cause = skill_change_.empty() ? "the gm skill has not been read on this connection" : skill_change_;
         const std::string on_disk = found ? found->second.disk : std::string("the gm skill file");
-        return "run_code refused: " + cause + "; the first verb of your next run_code must be gm.read_file({ path: 'skill://gm/SKILL.md' }), which reads the served skill in band and clears the gate for this connection. Or read it with resources/read, ReadMcpResourceTool (server gm) or the gm prompt. The rules are also on disk at " + on_disk +
+        return "run_code refused: the gm skill has not been read on this connection; the first verb of your next run_code must be gm.read_file({ path: 'skill://gm/SKILL.md' }), which reads the served skill in band and clears the gate for this connection. Or read it with resources/read, ReadMcpResourceTool (server gm) or the gm prompt. The rules are also on disk at " + on_disk +
                " for a host's file tool, but that file read does not clear this gate. Every other run_code is refused until the skill is read on this connection; a run_code whose first verb is gm.read_file({ path: 'skill://gm/SKILL.md' }) reads the served skill in band and clears the gate for the whole connection. That read is the only one needed: later run_code bodies on this connection do not repeat it.";
     }
 
@@ -2938,12 +2937,21 @@ struct Server::State {
     Value tool_result(const std::string& name, const Value& out, std::optional<std::uint64_t> seq) {
         Value carried = out;
         if (handover_notice_) carried.set("handover", *handover_notice_);
+        std::string updated_skill;
+        if (!skill_update_.empty() && (name == "run_code" || name == "next_context")) {
+            const std::string reason = skill_update_;
+            if (auto served = serve_skill_file(kGmSkillUri, "update")) {
+                carried.set("skillChanged", reason);
+                updated_skill = reason + "; these rules replace the ones read earlier:\n" + served->find("text")->as_string();
+            }
+        }
         Value content = array();
         content.push(object().set("type", "text").set("text", json::dump(carried)));
         if (handover_notice_) {
             content.push(object().set("type", "text").set("text", *handover_notice_));
             handover_notice_.reset();
         }
+        if (!updated_skill.empty()) content.push(object().set("type", "text").set("text", updated_skill));
         Value meta = object().set(kRunMeta, s().run_id);
         if (seq) meta.set(kRunSeq, number_of(*seq));
         Value result = object().set("content", std::move(content));
@@ -3212,6 +3220,7 @@ struct Server::State {
             gm_skill_read = true;
             gm_skill_served_digest_ = file.digest;
             gm_skill_full_due_ = false;
+            skill_update_.clear();
         }
         if (repeat) return object().set("uri", file.uri).set("mimeType", file.mime_type).set("text", already_loaded_text(file));
         return object().set("uri", file.uri).set("mimeType", file.mime_type).set("text", file.bytes);
@@ -3279,6 +3288,7 @@ struct Server::State {
                                    .set("cleared", open_rule_numbers()));
         clear_rules();
         gm_skill_read = true;
+        skill_update_.clear();
         const Value* arguments = params->find("arguments");
         const Value* task = arguments ? arguments->find("task") : nullptr;
         std::string given = task && task->is_string() ? trim(task->as_string()) : "";
