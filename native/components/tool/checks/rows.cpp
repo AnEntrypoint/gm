@@ -85,6 +85,28 @@ CheckResult check_rows(const std::string& binary) {
         }
         session.stop();
     }
+    const auto parked_sandbox = make_workspace();
+    {
+        Session session(binary, parked_sandbox / "ws", parked_sandbox);
+        if (session.started()) {
+            initialize_session(session, "gm-tool");
+            session.rpc("resources/read", json::Object{{"uri", "skill://gm/SKILL.md"}});
+            session.rpc("tools/call", json::Object{{"name", "next_context"}, {"arguments", json::Object{}}});
+            const std::string id = session.body("const added = await gm.prd_add({ title: 'later mesh work', body: 'deliberately later' }); return added.output;");
+            const std::string open_reply = tool_text(session, "finish", json::Object{{"witness", "observed"}});
+            if (!contains(open_reply, "gm.prd_park")) result.failures.push_back("finish over an open row does not name gm.prd_park: " + open_reply.substr(0, 300));
+            session.body("await gm.prd_park({ id: '" + id + "', reason: 'needs new meshes' }); return 1;");
+            const std::string bare_reply = tool_text(session, "finish", json::Object{{"witness", "observed"}});
+            if (!contains(bare_reply, "in the witness or a gap")) result.failures.push_back("finish did not ask for the parked row to be surfaced: " + bare_reply.substr(0, 300));
+            const std::string listed_reply = tool_text(session, "finish", json::Object{{"witness", "observed"}, {"gaps", json::Array{json::Value(id + " left for later: needs new meshes")}}});
+            if (!contains(listed_reply, "\"finished\":true")) result.failures.push_back("a parked row listed in a gap did not let the run finish: " + listed_reply.substr(0, 300));
+        } else {
+            result.failures.push_back("gm serve did not start for the parked-row case");
+        }
+        session.stop();
+    }
+    std::error_code parked_cleanup;
+    std::filesystem::remove_all(parked_sandbox, parked_cleanup);
     auto expect = [&](bool condition, const std::string& what) {
         if (!condition) result.failures.push_back(what + ": " + text.substr(0, 400));
     };

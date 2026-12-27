@@ -241,7 +241,8 @@ const std::string kFinishDescription =
     "End the run. witness is one string that quotes the evidence you observed. gaps optionally lists, one string "
     "each, what the run did not check; the end event logs them. finish is refused while a background run is running, "
     "and stopBackground true kills it first. finish is refused while a PRD or question row is open, and names the "
-    "rows. A gap that names an open row is refused too. At the step limit only, openRows lists each open row of this run "
+    "rows. A gap that names an open row is refused too. A PRD left for later on purpose is parked first with "
+    "gm.prd_park({ id, reason }); finish then needs its id and reason in the witness or a gap. At the step limit only, openRows lists each open row of this run "
     "with a reason, and finish proceeds while those rows stay open. On a host that runs subagents on the session's own "
     "connection (Claude Code), owner: true is required and says the session that opened the run makes the call; a subagent "
     "never sends finish, it returns its result to the session that started it.";
@@ -2732,7 +2733,7 @@ struct Server::State {
                 if (named) {
                     return refuse("finish", args,
                                   "gap names open row " + row.id +
-                                      "; a gap cannot stand in for an open row, so resolve it or, for a PRD, delete it");
+                                      "; a gap cannot stand in for an open row, so resolve it. A PRD left for later on purpose is parked with gm.prd_park({ id, reason }), and one that will never be done is deleted with gm.prd_delete({ id })");
                 }
             }
         }
@@ -2779,8 +2780,8 @@ struct Server::State {
             }
             return refuse("finish", args,
                           std::to_string(open.size()) + " row(s) open: " + names + (open.size() > kRowsNamed ? "; ..." : "") +
-                              ". Resolve each with its witness, or delete a PRD you will not implement with prd_delete. A "
-                              "question for the owner stays open until the owner answers");
+                              ". Resolve each with its witness. A PRD left for later on purpose is parked with gm.prd_park({ id, reason }), and one that "
+                              "will never be done is deleted with gm.prd_delete({ id }). A question for the owner stays open until the owner answers");
         }
         if (!open.empty()) {
             json::Array documented_rows;
@@ -2791,11 +2792,15 @@ struct Server::State {
         }
         std::vector<ParkedRow> parked = parked_rows();
         std::erase_if(parked, [&](const ParkedRow& row) { return !added.contains(row.id); });
+        std::string surfaced = witness->as_string();
+        if (gaps != nullptr) {
+            for (const Value& gap : gaps->as_array()) surfaced += "\n" + gap.as_string();
+        }
         for (const ParkedRow& row : parked) {
-            if (witness->as_string().find(row.id) == std::string::npos || witness->as_string().find(row.reason) == std::string::npos) {
+            if (surfaced.find(row.id) == std::string::npos || surfaced.find(row.reason) == std::string::npos) {
                 std::string names;
                 for (const ParkedRow& each : parked) names += (names.empty() ? "" : "; ") + each.id + " (" + each.reason + ")";
-                return refuse("finish", args, "parked row(s) need their id and reason in the witness: " + names, false);
+                return refuse("finish", args, "parked row(s) need their id and reason in the witness or a gap: " + names, false);
             }
         }
         if (stopping) stop_bodies("stopBackground");
