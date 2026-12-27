@@ -8,10 +8,10 @@
 namespace gm::tool {
 namespace {
 
-constexpr std::size_t kWhole = 30000;
-constexpr const char* kValueBody = "return '0123456789'.repeat(3000);";
+constexpr std::size_t kWhole = 80000;
+constexpr const char* kValueBody = "return '0123456789'.repeat(8000);";
 constexpr const char* kShellBody = "const s = await gm.run_shell({ command: 'seq 1 20000' }); return { output: String(s.output ?? ''), outputPath: s.outputPath ?? null };";
-constexpr const char* kJobBody = "await new Promise((resolve) => setTimeout(resolve, 3000)); return '0123456789'.repeat(3000);";
+constexpr const char* kJobBody = "await new Promise((resolve) => setTimeout(resolve, 3000)); return '0123456789'.repeat(8000);";
 
 std::string last_line(const std::string& text) {
     const std::string trimmed = text.substr(0, text.find_last_not_of('\n') + 1);
@@ -53,7 +53,7 @@ CheckResult check_cut_names_whole(const std::string& binary) {
             const json::Value started_job = tool_json(session, "run_code", json::Object{{"body", kJobBody}, {"timeoutMs", 1000}});
             const json::Value* background = started_job.find("background");
             if (background == nullptr || !background->is_string()) {
-                result.failures.push_back("the 30000-character body did not start as a background run: " + json::dump(started_job).substr(0, 240));
+                result.failures.push_back("the 80000-character body did not start as a background run: " + json::dump(started_job).substr(0, 240));
             } else {
                 const std::string poll = "const s = await gm.job_status({ job: '" + background->as_string() +
                                          "', waitMs: 60000, value: true }); return { output: String(s.output ?? ''), outputPath: s.outputPath ?? null };";
@@ -74,13 +74,13 @@ CheckResult check_cut_names_whole(const std::string& binary) {
     if (!started) return result;
 
     if (value_path.empty()) {
-        result.failures.push_back("run_code 30000-character string: no outputPath");
+        result.failures.push_back("run_code 80000-character string: no outputPath");
     } else {
         if (last_line(value_text).find(value_path) == std::string::npos) {
-            result.failures.push_back("run_code 30000-character string: the reply text does not end with a line naming outputPath " + value_path);
+            result.failures.push_back("run_code 80000-character string: the reply text does not end with a line naming outputPath " + value_path);
         }
         if (value_kept != kWhole) {
-            result.failures.push_back("run_code 30000-character string: the outputPath file holds " + std::to_string(value_kept) + " characters, expected " + std::to_string(kWhole));
+            result.failures.push_back("run_code 80000-character string: the outputPath file holds " + std::to_string(value_kept) + " characters, expected " + std::to_string(kWhole));
         }
     }
     if (shell_path.empty()) {
@@ -89,9 +89,9 @@ CheckResult check_cut_names_whole(const std::string& binary) {
         result.failures.push_back("run_shell seq 1 20000: the output text does not mention outputPath " + shell_path);
     }
     if (job_path.empty()) {
-        result.failures.push_back("job_status of a 30000-character body: the cut text does not name outputPath");
+        result.failures.push_back("job_status of a 80000-character body: the cut text does not name outputPath");
     } else if (job_kept < kWhole) {
-        result.failures.push_back("job_status of a 30000-character body: the outputPath file holds " + std::to_string(job_kept) + " characters, expected at least " + std::to_string(kWhole));
+        result.failures.push_back("job_status of a 80000-character body: the outputPath file holds " + std::to_string(job_kept) + " characters, expected at least " + std::to_string(kWhole));
     }
     result.summary = "a cut reply names its whole value: run_code ends its text with a line naming outputPath, run_shell's output names outputPath, and job_status's cut value names outputPath";
     return result;
