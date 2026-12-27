@@ -232,7 +232,7 @@ const std::string kNextContextDescription =
     "or that many milliseconds pass, at most 60000. A hold that passes with nothing pending takes no step and "
     "returns progress. child: true makes the call a read by a subagent on this "
     "connection: it takes no step, claims no pending event, and its reply has role child and the owning run; after the run has ended it opens the successor run. On a host that runs subagents on the session's own "
-    "connection (Claude Code), every call after the run's first step says who makes it: owner: true from the session that opened the run, child: true from a subagent; a call with neither is refused and takes no step. run, "
+    "connection (Claude Code), every call after the run's first step says who makes it: owner: true from the session that opened the run, child: true from a subagent; a call with neither is answered as a read: no step, no event delivered and task ignored. run, "
     "with child, names that owning run, and another run is refused. compactChildren defaults to true and summarizes child run_code "
     "and code-call generations into counts with a seq range and a gm.query_log note; pass compactChildren: false to replay them in full. While pending, parent-action, "
     "job, row and recovery events stay full; the default feed is unchanged. task, when set, replaces the run's "
@@ -1508,7 +1508,7 @@ struct Server::State {
         return killed;
     }
 
-    Value child_context(const Value& args) {
+    Value child_context(const Value& args, const std::string& notice = std::string()) {
         if (!s().run_started && s().successor_of.empty()) {
             return refuse("child_context", args,
                           "no step has started on this connection; the session that owns the run calls next_context first");
@@ -1536,7 +1536,7 @@ struct Server::State {
         }
         return act(
             "child_context", args,
-            [&, corrected](std::uint64_t) {
+            [&, corrected, notice](std::uint64_t) {
                 if (!corrected.empty() && corrected != s().task) {
                     s().task = corrected;
                     s().task_inherited = false;
@@ -1557,6 +1557,7 @@ struct Server::State {
                     reply.set("rules", rules).set("task", task_value()).set("prefixSha", prefix_sha(rules, s().task, served_tools()));
                 }
                 if (!s().child_task.empty()) reply.set("child_task", s().child_task);
+                if (!notice.empty()) reply.set("notice", notice);
                 return reply;
             },
             [](const Value& r) {
@@ -2715,6 +2716,14 @@ struct Server::State {
                           "background run " + names + " is still running; job_status watches it, and finish with stopBackground: true kills it",
                           false);
         }
+        auto calls = running_calls();
+        if (!calls.empty() && !stopping) {
+            std::string names;
+            for (const auto& name : calls) names += names.empty() ? name : ", " + name;
+            return refuse("finish", args,
+                          "run_code call " + names + " is still running, so ending the run now would lose its return value; send finish after it returns, or finish with stopBackground: true to kill it",
+                          false);
+        }
         auto open = open_rows();
         if (gaps != nullptr) {
             for (const Row& row : open) {
@@ -2850,7 +2859,22 @@ struct Server::State {
     }
 
     std::string undeclared_caller_text() {
-        return "this host runs subagents on the session's own connection, so once run " + s().run_id + " has started a next_context call says who makes it. The session that opened the run repeats the call with owner: true; a subagent calls next_context({ child: true, run: \"" + s().run_id + "\" }). No step was taken and no event was delivered";
+        return "this call named no caller on a connection the host shares with its subagents, so it was answered as a read of run " + s().run_id + ": no step was taken, no event was delivered and a task argument was ignored. The session that opened the run repeats the call with owner: true; a subagent passes child: true";
+    }
+
+    Value undeclared_read(const Value& args) {
+        Value read = object().set("child", true).set("full", true);
+        if (const Value* wait = args.find("waitMs")) read.set("waitMs", *wait);
+        return child_context(read, undeclared_caller_text());
+    }
+
+    std::vector<std::string> running_calls() {
+        std::vector<std::string> names;
+        for (const auto& job : body_list()) {
+            std::lock_guard guard(job->lock);
+            if (!job->adopted && !job->settled && !job->finished && !job->exited && !job->stopped && job->owner == session.get()) names.push_back(job->name);
+        }
+        return names;
     }
 
     std::string child_cannot_end_text() {
@@ -2875,7 +2899,6 @@ struct Server::State {
         }
         if (name != "next_context" || !shared_connection) return std::nullopt;
         if (child && owner) return both_callers_text();
-        if (s().run_started && !child && !owner && args.find("run") == nullptr) return undeclared_caller_text();
         return std::nullopt;
     }
 
@@ -2888,7 +2911,11 @@ struct Server::State {
         if (s().ended && !(child && s().finished_at_boot)) return refuse(name, args, ended_reason(child));
         if (const auto refusal = caller_refusal(name, args, shared_connection)) return refuse(name, args, *refusal, name != "finish");
         if (name == "run_code") return run_code(args);
-        if (name == "next_context") return child_asked || args.find("run") != nullptr ? child_context(args) : next_context(args);
+        if (name == "next_context") {
+            if (child_asked || args.find("run") != nullptr) return child_context(args);
+            if (shared_connection && s().run_started && !flag_true(args, "owner")) return undeclared_read(args);
+            return next_context(args);
+        }
         if (name == "task_set") return task_set(args);
         return finish(args);
     }
