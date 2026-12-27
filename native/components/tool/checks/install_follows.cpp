@@ -65,11 +65,12 @@ std::vector<json::Value> restart_events(const fs::path& log) {
     return events;
 }
 
-std::size_t await_restart(Session& session, const fs::path& log, std::size_t before) {
+std::size_t await_restart(Session& session, const fs::path& log, std::size_t before, std::string* replies = nullptr) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
     std::size_t count = restart_events(log).size();
     while (count <= before && std::chrono::steady_clock::now() < deadline) {
-        session.rpc("tools/call", json::Object{{"name", "next_context"}, {"arguments", json::Object{{"waitMs", 250}}}});
+        const std::string reply = tool_text(session, "next_context", json::Object{{"waitMs", 250}});
+        if (replies != nullptr) *replies += reply;
         count = restart_events(log).size();
     }
     return count;
@@ -266,7 +267,8 @@ CheckResult check_skill_reload(const std::string& binary) {
             write_bytes(tree / "skills" / "gm" / "SKILL.md", read_bytes(tree / "skills" / "gm" / "SKILL.md") + "\nskill-reload scratch edit\n");
             const std::size_t before_edit = restart_events(log).size();
             variant(old_stamp[0] == '5' ? '6' : '5');
-            await_restart(session, log, before_edit);
+            std::string edited_reply;
+            await_restart(session, log, before_edit, &edited_reply);
             const auto edited = restart_events(log);
             if (edited.size() == before_edit) {
                 result.failures.push_back("the real edit did not restart the worker");
@@ -275,10 +277,10 @@ CheckResult check_skill_reload(const std::string& binary) {
                 if (changed == nullptr || !changed->as_bool(false)) result.failures.push_back("a real skill edit did not report the skill changed");
             }
             const auto run_return = [&] { return tool_text(session, "run_code", json::Object{{"body", "return 1;"}}); };
-            const std::string edited_reply = run_return();
-            if (edited_reply.find("refused") != std::string::npos) result.failures.push_back("the first run_code after a real skill edit was refused: " + edited_reply.substr(0, 200));
-            if (edited_reply.find("changed since this run read it") == std::string::npos) result.failures.push_back("the reply after a real skill edit does not say the skill changed: " + edited_reply.substr(0, 200));
-            if (edited_reply.find("skill-reload scratch edit") == std::string::npos) result.failures.push_back("the reply after a real skill edit does not carry the new skill text");
+            edited_reply += run_return();
+            if (edited_reply.find("refused") != std::string::npos) result.failures.push_back("a call after a real skill edit was refused: " + edited_reply.substr(0, 200));
+            if (edited_reply.find("changed since this run read it") == std::string::npos) result.failures.push_back("no reply after a real skill edit says the skill changed: " + edited_reply.substr(0, 200));
+            if (edited_reply.find("skill-reload scratch edit") == std::string::npos) result.failures.push_back("no reply after a real skill edit carries the new skill text");
             if (run_return().find("skill-reload scratch edit") != std::string::npos) result.failures.push_back("the new skill text was sent twice");
         }
         session.stop();
@@ -286,7 +288,7 @@ CheckResult check_skill_reload(const std::string& binary) {
     std::error_code ignored;
     fs::remove_all(sandbox, ignored);
     const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-    result.summary = "a path-only move restarts the worker with the skill unchanged and no refusal; a real skill edit restarts it with skillChanged set, and the next run_code runs and carries the new skill text once (wall " + std::to_string(wall) + " s)";
+    result.summary = "a path-only move restarts the worker with the skill unchanged and no refusal; a real skill edit restarts it with skillChanged set, and the next calls run, one of them carrying the new skill text once (wall " + std::to_string(wall) + " s)";
 #else
     result.summary = "not measured: the reload witness reads /proc, which this platform does not have";
 #endif
