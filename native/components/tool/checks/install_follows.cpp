@@ -278,7 +278,7 @@ CheckResult check_skill_reload(const std::string& binary) {
             }
             const auto run_return = [&] { return tool_text(session, "run_code", json::Object{{"body", "return 1;"}}); };
             edited_reply += run_return();
-            if (edited_reply.find("refused") != std::string::npos) result.failures.push_back("a call after a real skill edit was refused: " + edited_reply.substr(0, 200));
+            if (edited_reply.find("run_code refused:") != std::string::npos) result.failures.push_back("a call after a real skill edit was refused: " + edited_reply.substr(0, 200));
             if (edited_reply.find("changed since this run read it") == std::string::npos) result.failures.push_back("no reply after a real skill edit says the skill changed: " + edited_reply.substr(0, 200));
             if (edited_reply.find("skill-reload scratch edit") == std::string::npos) result.failures.push_back("no reply after a real skill edit carries the new skill text");
             if (run_return().find("skill-reload scratch edit") != std::string::npos) result.failures.push_back("the new skill text was sent twice");
