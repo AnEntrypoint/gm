@@ -16,6 +16,8 @@ namespace fs = std::filesystem;
 
 constexpr const char* kBody =
     "const started = await gm.run_shell({ command: 'sleep 300 >/dev/null 2>&1 & echo $! > child.pid; echo started', timeoutMs: 10000 });\n"
+    "await gm.run_shell({ command: 'if command -v setsid >/dev/null; then setsid nohup sh -c \"sleep 2; echo survived\" > left.txt 2>&1 < /dev/null & else echo survived > left.txt; fi', timeoutMs: 10000 });\n"
+    "await gm.run_shell({ command: 'sleep 4', timeoutMs: 10000 });\n"
     "return { started: started.output };\n";
 
 constexpr int kSettleMs = 3000;
@@ -58,6 +60,8 @@ CheckResult check_run_child_reap(const std::string& binary) {
                     alive = alive_of({child});
                 }
                 gone_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - returned).count();
+                const std::string left = support::read_text(workspace / "left.txt");
+                if (!support::contains(left, "survived")) result.failures.push_back("a child that left run_shell's process group with setsid as the shell exited was killed: left.txt holds '" + left.substr(0, 80) + "'");
                 if (!alive.empty()) {
                     result.failures.push_back("a child that a run started with run_shell, holding no pipe, is still running " + std::to_string(gone_ms) +
                                               " ms after run_shell returned: pid " + std::to_string(child));
@@ -70,7 +74,7 @@ CheckResult check_run_child_reap(const std::string& binary) {
     std::error_code ignored;
     fs::remove_all(sandbox, ignored);
     const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-    result.summary = "a child started by run_shell with its output redirected is gone when run_shell returns (pid " + std::to_string(child) + ", polled " +
+    result.summary = "a child that left the group with setsid as the shell exited survives, and a child started by run_shell with its output redirected is gone when run_shell returns (pid " + std::to_string(child) + ", polled " +
                      std::to_string(gone_ms) + " ms; wall " + std::to_string(wall) + " s)";
     return result;
 }

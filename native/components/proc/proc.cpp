@@ -355,6 +355,22 @@ bool make_pipe(Fd& read_end, Fd& write_end) {
 
 }
 
+constexpr auto kLeaveGroupGrace = std::chrono::milliseconds(1000);
+
+static bool group_has_member_besides_leader(pid_t leader) {
+    for (const ProcessRow& row : process_table()) {
+        const pid_t member = static_cast<pid_t>(row.pid);
+        if (member != leader && !row.zombie && ::getpgid(member) == leader) return true;
+    }
+    return false;
+}
+
+static void kill_group_after_leavers(pid_t leader) {
+    const auto until = Clock::now() + kLeaveGroupGrace;
+    while (group_has_member_besides_leader(leader) && Clock::now() < until) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    ::kill(-leader, SIGKILL);
+}
+
 static Outcome run_impl(const std::vector<std::string>& argv, const RunOptions& options, bool reap_children) {
     const std::filesystem::path& cwd = options.cwd;
     const std::string_view stdin_text = options.stdin_text;
@@ -481,7 +497,7 @@ static Outcome run_impl(const std::vector<std::string>& argv, const RunOptions& 
         ::kill(-pid, SIGKILL);
     }
     while (::waitid(P_PID, pid, &info, WEXITED | WNOWAIT) < 0 && errno == EINTR) {}
-    if (reap_children) ::kill(-pid, SIGKILL);
+    if (reap_children) kill_group_after_leavers(pid);
     while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
     if (WIFEXITED(status)) outcome.exit_code = WEXITSTATUS(status);
     else if (WIFSIGNALED(status)) {

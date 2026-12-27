@@ -91,8 +91,8 @@ constexpr const char* kServerTitle = "gm run worker";
 constexpr const char* kGmSkillUri = "skill://gm/SKILL.md";
 constexpr int kStepStartRule = 2;
 constexpr std::size_t kReplyMemory = 256;
-constexpr std::size_t kOutputCap = 20000;
-constexpr std::size_t kOutputPage = 20000;
+constexpr std::size_t kOutputCap = 50000;
+constexpr std::size_t kOutputPage = 50000;
 constexpr std::size_t kInlineValueChars = 2000;
 
 struct OutputArtifact {
