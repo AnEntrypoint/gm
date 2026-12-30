@@ -43,6 +43,10 @@ CheckResult check_shared_connection_caller(const std::string& binary) {
             };
             support::initialize_session(session, "claude-code");
             session.rpc("resources/read", json::Object{{"uri", "skill://gm/SKILL.md"}});
+            const json::Value early = host_call(session, "next_context", json::Object{{"child", true}, {"task", "a task from an early subagent"}});
+            expect(support::flag(early, "ok", true) && support::text_of(early, "role") == "child" && !support::text_of(early, "rules").empty() && support::contains(support::text_of(early, "notice"), "never sends finish") && !support::contains(shown(early), "a task from an early"), "a subagent's child: true call before the first step was not answered with the rules and no step: " + shown(early));
+            const json::Value early_work = host_call(session, "run_code", json::Object{{"body", "return 5;"}});
+            expect(support::number_at(early_work, "output") == 5 && !support::contains(shown(early_work), "before the first next_context"), "the subagent could not work before the session's first step: " + shown(early_work));
             const json::Value opened = host_call(session, "next_context", json::Object{});
             const std::string run = support::text_of(opened, "run");
             expect(steps_taken(opened) == 1 && !run.empty(), "the first next_context of the session did not open a run at step 1: " + shown(opened));

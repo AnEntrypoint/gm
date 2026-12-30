@@ -231,7 +231,7 @@ const std::string kNextContextDescription =
     "full: true returns every field anyway. A child reply (child: true) carries role, run, stepsLeft, maxSteps, note and total; full: true adds its rules, task and prefixSha. A reply lists in same the volatile fields (tabs, waitCommand, query, witness, prefixSha, total, rules, task) that equal the last reply, and their last values stand. query_log reaches every event. waitMs, when set, holds this call until an event is pending "
     "or that many milliseconds pass, at most 60000. A hold that passes with nothing pending takes no step and "
     "returns progress. child: true makes the call a read by a subagent on this "
-    "connection: it takes no step, claims no pending event, and its reply has role child and the owning run; after the run has ended it opens the successor run. On a host that runs subagents on the session's own "
+    "connection: it takes no step, claims no pending event, and its reply has role child and the owning run; after the run has ended it opens the successor run, and before the run's first step it answers with the rules and takes none, so a subagent may work before the session has called. On a host that runs subagents on the session's own "
     "connection (Claude Code), every call after the run's first step says who makes it: owner: true from the session that opened the run, child: true from a subagent; a call with neither is answered as a read: no step, no event delivered and task ignored. run, "
     "with child, names that owning run, and another run is refused. compactChildren defaults to true and summarizes child run_code "
     "and code-call generations into counts with a seq range and a gm.query_log note; pass compactChildren: false to replay them in full. While pending, parent-action, "
@@ -1510,26 +1510,28 @@ struct Server::State {
     }
 
     Value child_context(const Value& args, const std::string& notice = std::string()) {
-        if (!s().run_started && s().successor_of.empty()) {
-            return refuse("child_context", args,
-                          "no step has started on this connection; the session that owns the run calls next_context first");
-        }
+        const bool before_first_step = !s().run_started && s().successor_of.empty();
         const Value* run = args.find("run");
         const bool names_this_run = run != nullptr && run->is_string() && (run->as_string() == s().run_id || (!s().successor_of.empty() && run->as_string() == s().successor_of));
         if (run != nullptr && !names_this_run) {
             return refuse("child_context", args, "this connection's run is " + s().run_id + ", not " + text_or_undefined(run));
         }
         const Value* task_arg = args.find("task");
-        std::string corrected = task_arg && task_arg->is_string() ? trim(task_arg->as_string()) : "";
+        std::string corrected = task_arg && task_arg->is_string() && !before_first_step ? trim(task_arg->as_string()) : "";
         const Value* owner_arg = args.find("owner");
         bool owner = owner_arg && owner_arg->is_bool() && owner_arg->as_bool();
         if (!corrected.empty() && !owner) {
             return refuse("child_context", args, "a task replacement after the first step needs owner:true; retry with next_context({ child: true, run: \"<run id>\", task: \"<new task>\", owner: true }), or, where the host shares one connection with its subagents, leave the task to the session that opened the run");
         }
-        const bool full = flag_true(args, "full");
-        s().child_seen = true;
+        const bool full = flag_true(args, "full") || before_first_step;
+        const std::string told = before_first_step
+            ? "run " + s().run_id + " has no step yet, so this call read its rules and took none, and any task argument was ignored. A subagent does its work now with run_code, keeps its own task, calls next_context only with child: true and never sends finish. The session that opened the connection starts the run with next_context({ task }) without child"
+            : notice;
         s().child_reading = true;
-        s().run_started = true;
+        if (!before_first_step) {
+            s().child_seen = true;
+            s().run_started = true;
+        }
         if (s().finished_at_boot) {
             s().finished_at_boot = false;
             s().ended.reset();
@@ -1537,7 +1539,7 @@ struct Server::State {
         }
         return act(
             "child_context", args,
-            [&, corrected, notice](std::uint64_t) {
+            [&, corrected, told](std::uint64_t) {
                 if (!corrected.empty() && corrected != s().task) {
                     s().task = corrected;
                     s().task_inherited = false;
@@ -1558,7 +1560,7 @@ struct Server::State {
                     reply.set("rules", rules).set("task", task_value()).set("prefixSha", prefix_sha(rules, s().task, served_tools()));
                 }
                 if (!s().child_task.empty()) reply.set("child_task", s().child_task);
-                if (!notice.empty()) reply.set("notice", notice);
+                if (!told.empty()) reply.set("notice", told);
                 return reply;
             },
             [](const Value& r) {
@@ -3021,7 +3023,7 @@ struct Server::State {
         const bool bootstrap = skill_pending && body_reads_skill_first(args);
         const bool gated = skill_pending && !bootstrap && skill_refusal_due();
         const bool read_on_connection = name == "run_code" && !skill_pending;
-        if (!gated && !read_on_connection && !s().run_started && !s().ended && name != "next_context" && name != "finish") {
+        if (!gated && !read_on_connection && !s().run_started && !s().child_reading && !s().ended && name != "next_context" && name != "finish") {
             note_rule(kStepStartRule, name + " was called before the first next_context of the run");
         }
         {
