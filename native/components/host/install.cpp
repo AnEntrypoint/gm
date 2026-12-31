@@ -279,7 +279,6 @@ std::vector<long> apple_pids() {
 }
 #endif
 
-// Calls visit(pid, text) for each process's working directory and each of its arguments; stops when visit returns true.
 void for_each_process_string(const std::function<bool(long, const std::string&)>& visit) {
 #if defined(_WIN32)
     (void)visit;
@@ -321,10 +320,6 @@ struct PlaywriterRefs {
     bool other = false;
 };
 
-// A reference written under the playwriter directory is classified by its raw path: versions/<name> is per version,
-// anything else (the directory itself, a bin or node_modules link, a current path) is "other" and blocks pruning, since
-// such a link resolves to whatever version is current when the scan runs. A process's real working directory is already
-// resolved, so it is classified by its resolved path.
 PlaywriterRefs playwriter_refs(const fs::path& pwdir) {
     PlaywriterRefs refs;
     std::error_code ec;
@@ -421,14 +416,34 @@ std::string current_name(const fs::path& pwdir) {
     return playwriter_current_version(pwdir);
 }
 
+bool holds_only_module_cache(const fs::path& version) {
+    std::error_code ec;
+    int cached = 0;
+    for (fs::directory_iterator entry(version, ec), end; !ec && entry != end; entry.increment(ec)) {
+        if (entry->path().filename() != "modules") return false;
+        ++cached;
+    }
+    return !ec && cached > 0;
+}
+
+void remove_moved_module_caches(const fs::path& pwdir) {
+    std::error_code ec;
+    std::vector<fs::path> moved;
+    for (fs::directory_iterator entry(pwdir / "versions", ec), end; !ec && entry != end; entry.increment(ec)) {
+        if (entry->path().filename().string().starts_with("legacy") && holds_only_module_cache(entry->path())) moved.push_back(entry->path());
+    }
+    for (const fs::path& version : moved) fs::remove_all(version, ec);
+}
+
 std::optional<std::string> migrate_playwriter_layout(const fs::path& pwdir) {
     std::error_code ec;
     if (!fs::is_directory(pwdir, ec)) return std::nullopt;
+    remove_moved_module_caches(pwdir);
     const bool current_valid = fs::exists(pwdir / "current", ec) && playwriter_valid(playwriter_current_dir(pwdir));
     std::vector<std::string> entries;
     for (const fs::directory_entry& entry : fs::directory_iterator(pwdir, ec)) {
         const std::string name = entry.path().filename().string();
-        if (name == "versions" || name == "current" || entry.is_symlink(ec)) continue;
+        if (name == "versions" || name == "current" || name == "modules" || entry.is_symlink(ec)) continue;
         entries.push_back(name);
     }
     if (entries.empty()) return std::nullopt;
