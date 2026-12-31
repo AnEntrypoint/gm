@@ -93,6 +93,7 @@ constexpr int kStepStartRule = 2;
 constexpr std::size_t kReplyMemory = 256;
 constexpr std::size_t kOutputCap = 50000;
 constexpr std::size_t kOutputPage = 50000;
+constexpr std::size_t kReplyTextCap = 46000;
 constexpr std::size_t kInlineValueChars = 2000;
 
 struct OutputArtifact {
@@ -121,6 +122,16 @@ std::string utf8_head(const std::string& text, std::size_t bytes) {
     std::size_t cut = bytes;
     while (cut > 0 && (static_cast<unsigned char>(text[cut]) & 0xC0) == 0x80) cut -= 1;
     return text.substr(0, cut);
+}
+
+std::size_t serialized_fit(const std::string& text, std::size_t limit) {
+    std::size_t cap = std::min(gm::utf16_length(text), limit);
+    while (cap > 1000) {
+        const std::size_t escaped = gm::utf16_length(json::dump(json::Value(utf8_head(text, cap))));
+        if (escaped <= limit) break;
+        cap = cap * limit / escaped - 100;
+    }
+    return cap;
 }
 
 void add_cut_run(json::Value& reply, const std::string& text, std::size_t length, const fs::path& run_dir, const char* key, std::size_t cap) {
@@ -788,6 +799,7 @@ struct Server::State {
     bool gm_skill_read = false;
     std::string gm_skill_served_digest_;
     bool gm_skill_full_due_ = false;
+    std::atomic<bool> host_shares_connection_{false};
     std::string skill_update_;
     std::string skill_refusal_;
     std::optional<std::string> handover_notice_;
@@ -1520,13 +1532,12 @@ struct Server::State {
         std::string corrected = task_arg && task_arg->is_string() && !before_first_step ? trim(task_arg->as_string()) : "";
         const Value* owner_arg = args.find("owner");
         bool owner = owner_arg && owner_arg->is_bool() && owner_arg->as_bool();
-        if (!corrected.empty() && !owner) {
-            return refuse("child_context", args, "a task replacement after the first step needs owner:true; retry with next_context({ child: true, run: \"<run id>\", task: \"<new task>\", owner: true }), or, where the host shares one connection with its subagents, leave the task to the session that opened the run");
-        }
+        const bool task_ignored = !corrected.empty() && !owner;
+        if (task_ignored) corrected.clear();
         const bool full = flag_true(args, "full") || before_first_step;
         const std::string told = before_first_step
             ? "run " + s().run_id + " has no step yet, so this call read its rules and took none, and any task argument was ignored. A subagent does its work now with run_code, keeps its own task, calls next_context only with child: true and never sends finish. The session that opened the connection starts the run with next_context({ task }) without child"
-            : notice;
+            : task_ignored ? "the task argument was ignored: replacing the run's task needs owner: true, and a subagent keeps its own task" : notice;
         s().child_reading = true;
         if (!before_first_step) {
             s().child_seen = true;
@@ -3039,7 +3050,9 @@ struct Server::State {
             if (token != nullptr && (token->is_string() || token->is_number())) ticker.emplace(*this, *token);
         }
         const std::uint64_t verb_calls_before = body_verb_calls.load();
-        Value out = gated ? object().set("ok", false).set("error", skill_refusal_) : invoke(name, args, host_shares_connection_with_subagents(params->find("_meta")));
+        const bool shared = host_shares_connection_with_subagents(params->find("_meta"));
+        if (shared) host_shares_connection_ = true;
+        Value out = gated ? object().set("ok", false).set("error", skill_refusal_) : invoke(name, args, shared);
         if (name == "run_code" && !gated) note_body_shape(out, body_verb_calls.load() - verb_calls_before);
         ticker.reset();
         std::optional<std::uint64_t> seq;
@@ -3221,7 +3234,7 @@ struct Server::State {
                                    .set("caller", caller_of_process())
                                    .set("sha", file.digest)
                                    .set("cleared", is_gm ? open_rule_numbers() : array()));
-        const bool repeat = is_gm && file.digest == gm_skill_served_digest_ && !gm_skill_full_due_ && s().rules_open.empty();
+        const bool repeat = is_gm && !host_shares_connection_ && file.digest == gm_skill_served_digest_ && !gm_skill_full_due_ && s().rules_open.empty();
         if (is_gm) {
             clear_rules();
             gm_skill_read = true;
@@ -3601,6 +3614,7 @@ struct Server::State {
         if (const Value* info = params ? params->find("clientInfo") : nullptr; info != nullptr) {
             std::lock_guard guard(mu);
             client_info_ = *info;
+            if (const Value* name = info->find("name"); name != nullptr && name->is_string() && name->as_string() == "claude-code") host_shares_connection_ = true;
         }
         const Value* asked = params ? params->find("protocolVersion") : nullptr;
         std::string version = kAcceptedVersions.front();
@@ -4269,11 +4283,12 @@ Value Server::State::run_code(const Value& args) {
                 std::size_t length = gm::utf16_length(text);
                 json::Value result(json::Object{});
                 result.set("ok", true);
-                if (length <= kOutputCap) {
+                const std::size_t serialized = delivered.is_string() ? gm::utf16_length(json::dump(delivered)) : length;
+                if (serialized <= kReplyTextCap) {
                     result.set("output", delivered);
                     result.set("truncated", false);
                 } else {
-                    add_cut_run(result, text, length, s().log->dir(), "output", kOutputCap);
+                    add_cut_run(result, text, length, s().log->dir(), "output", serialized_fit(text, kReplyTextCap));
                 }
                 result.set("loads", array());
                 name_written(result, *job);

@@ -51,6 +51,12 @@ CheckResult check_shared_connection_caller(const std::string& binary) {
             const std::string run = support::text_of(opened, "run");
             expect(steps_taken(opened) == 1 && !run.empty(), "the first next_context of the session did not open a run at step 1: " + shown(opened));
 
+            const json::Value reread = host_call(session, "run_code", json::Object{{"body", "const r = await gm.read_file({ path: 'skill://gm/SKILL.md', fresh: true }); return String(r.output ?? '').length > 5000 && !String(r.output).includes('already loaded');"}});
+            expect(support::flag(reread, "output", true), "a second read of the gm skill on a shared connection did not return its text: " + shown(reread));
+
+            const json::Value child_task = host_call(session, "next_context", json::Object{{"child", true}, {"task", "a task from a declared subagent"}});
+            expect(support::flag(child_task, "ok", true) && support::text_of(child_task, "role") == "child" && support::contains(support::text_of(child_task, "notice"), "task argument was ignored"), "a child call carrying a task was not answered as a read with the task ignored: " + shown(child_task));
+
             const json::Value undeclared = host_call(session, "next_context", json::Object{{"full", true}, {"task", "a task from a helper that names no caller"}});
             expect(support::flag(undeclared, "ok", true) && support::text_of(undeclared, "role") == "child" && support::text_of(undeclared, "run") == run && !support::contains(shown(undeclared), "a task from a helper"), "a next_context that names no caller was not answered as a read with the task ignored: " + shown(undeclared));
             const std::string advice = support::text_of(undeclared, "notice");

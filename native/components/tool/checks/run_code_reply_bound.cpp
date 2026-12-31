@@ -14,6 +14,8 @@ constexpr std::size_t kInlineBound = 50000;
 constexpr std::size_t kWholeChars = 45000;
 constexpr const char* kFileBody = "const r = await gm.read_file({ path: 'big.txt', full: true }); return String(r.output ?? '');";
 constexpr const char* kWholeBody = "return 'w'.repeat(45000);";
+constexpr std::size_t kSerializedBound = 50000;
+constexpr const char* kEscapedBody = "return '\"\\\\n'.repeat(15000);";
 constexpr const char* kMarkBody = "return 'SENT' + 'ONCE and more text';";
 constexpr const char* kMark = "SENTONCE";
 constexpr const char* kConsoleBody = "console.log('x'.repeat(30000)); return 'done';";
@@ -36,6 +38,7 @@ CheckResult check_run_code_reply_bound(const std::string& binary) {
     json::Value returned;
     json::Value printed;
     json::Value whole;
+    std::size_t escaped_reply = 0;
     std::size_t sent = 0;
     bool started = false;
     {
@@ -50,6 +53,7 @@ CheckResult check_run_code_reply_bound(const std::string& binary) {
             for (std::size_t at = reply.find(kMark); at != std::string::npos; at = reply.find(kMark, at + 1)) ++sent;
             printed = tool_json(session, "run_code", json::Object{{"body", kConsoleBody}});
             whole = tool_json(session, "run_code", json::Object{{"body", kWholeBody}});
+            escaped_reply = tool_text(session, "run_code", json::Object{{"body", kEscapedBody}}).size();
         }
     }
     const std::string output_path = started ? support::text_of(returned, "outputPath") : std::string();
@@ -79,6 +83,7 @@ CheckResult check_run_code_reply_bound(const std::string& binary) {
         }
     }
     if (support::text_of(whole, "output") != std::string(kWholeChars, 'w')) result.failures.push_back("whole body: a 45000-character reply did not arrive whole in one reply");
+    if (escaped_reply == 0 || escaped_reply > kSerializedBound) result.failures.push_back("escaped body: the reply text is " + std::to_string(escaped_reply) + " characters, expected at most " + std::to_string(kSerializedBound));
     if (sent != 1) result.failures.push_back("text body: the reply holds the returned text " + std::to_string(sent) + " times, expected once");
     const std::string console_output = support::text_of(printed, "output");
     if (console_output.size() > kInlineBound) {
