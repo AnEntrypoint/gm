@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <fstream>
 #include <iterator>
+#include <set>
 #include <sstream>
 #include <thread>
 
@@ -293,6 +294,75 @@ void signal_session(long long leader, int signal_number) {
         if (members.empty()) break;
         if (pass + 1 < passes) ::usleep(10000);
     }
+}
+#endif
+
+#if !defined(_WIN32)
+namespace {
+
+bool carries_mark(long long pid, const std::string& mark) {
+#if defined(__linux__)
+    if (mark.empty()) return false;
+    const std::string environment = read_text_of("/proc/" + std::to_string(pid) + "/environ");
+    const std::string name = std::string(kTreeMarkVariable) + "=";
+    for (std::size_t from = 0; from < environment.size();) {
+        const std::size_t end = std::min(environment.find('\0', from), environment.size());
+        const std::string_view entry(environment.data() + from, end - from);
+        if (entry.starts_with(name)) return entry.find(";" + mark + ";") != std::string_view::npos;
+        from = end + 1;
+    }
+#else
+    (void)pid;
+    (void)mark;
+#endif
+    return false;
+}
+
+std::vector<pid_t> members_of(const ProcessTree& tree) {
+    const pid_t leader = static_cast<pid_t>(tree.leader);
+    const bool leader_exists = leader > 1 && (::kill(leader, 0) == 0 || errno == EPERM);
+    const bool session_is_ours = leader > 1 && (!leader_exists || tree.leader_start <= 0 || start_time_of(tree.leader) == tree.leader_start);
+    const std::vector<ProcessRow> rows = process_table();
+    std::set<long long> found;
+    const auto eligible = [](const ProcessRow& row) { return !row.zombie && row.pid > 1 && row.pid != ::getpid(); };
+    for (const ProcessRow& row : rows) {
+        if (!eligible(row)) continue;
+        const pid_t pid = static_cast<pid_t>(row.pid);
+        if ((session_is_ours && (pid == leader || ::getsid(pid) == leader)) || carries_mark(row.pid, tree.mark)) found.insert(row.pid);
+    }
+    for (bool grew = true; grew;) {
+        grew = false;
+        for (const ProcessRow& row : rows) {
+            if (eligible(row) && found.contains(row.parent) && found.insert(row.pid).second) grew = true;
+        }
+    }
+    std::vector<pid_t> members;
+    for (const long long pid : found) members.push_back(static_cast<pid_t>(pid));
+    return members;
+}
+
+}
+
+std::size_t stop_process_tree(const ProcessTree& tree, std::chrono::milliseconds grace) {
+    std::set<pid_t> signalled;
+    std::vector<pid_t> members = members_of(tree);
+    const auto until = std::chrono::steady_clock::now() + grace;
+    while (!members.empty() && std::chrono::steady_clock::now() < until) {
+        for (const pid_t member : members) {
+            if (signalled.insert(member).second) ::kill(member, SIGTERM);
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        members = members_of(tree);
+    }
+    for (int pass = 0; pass < 5 && !members.empty(); ++pass) {
+        for (const pid_t member : members) {
+            signalled.insert(member);
+            ::kill(member, SIGKILL);
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        members = members_of(tree);
+    }
+    return signalled.size();
 }
 #endif
 

@@ -37,7 +37,7 @@ using gm::jobs::kill_statement;
 namespace {
 
 #if !defined(_WIN32)
-constexpr std::uint64_t kill_grace_ms = 500;
+constexpr std::chrono::milliseconds kill_grace{500};
 #endif
 constexpr int pid_poll_ms = 100;
 constexpr std::uint64_t ended_event_grace_ms = 250;
@@ -60,6 +60,14 @@ bool runs_job(long long pid, const std::string& exit_file, const json::Value& st
 bool pid_is_foreign(long long pid, const std::string& exit_file, const json::Value& status) {
     const bool alive = ::kill(static_cast<pid_t>(pid), 0) == 0 || errno == EPERM;
     return alive && !runs_job(pid, exit_file, status);
+}
+
+proc::ProcessTree tree_of(const json::Value& status) {
+    proc::ProcessTree tree;
+    if (const json::Value* pid = status.find("pid"); pid != nullptr && pid->is_number()) tree.leader = static_cast<long long>(pid->as_number());
+    if (const json::Value* start = status.find("pidStart"); start != nullptr && start->is_number()) tree.leader_start = static_cast<long long>(start->as_number());
+    if (const json::Value* mark = status.find("tree"); mark != nullptr && mark->is_string()) tree.mark = mark->as_string();
+    return tree;
 }
 #endif
 
@@ -119,7 +127,7 @@ std::vector<wchar_t> environment_block_without_api_key() {
     return block;
 }
 
-Spawned spawn_shell_job(const std::string& command, const std::filesystem::path& cwd, const std::filesystem::path& out, const std::filesystem::path&) {
+Spawned spawn_shell_job(const std::string& command, const std::filesystem::path& cwd, const std::filesystem::path& out, const std::filesystem::path&, const std::string&) {
     Spawned result;
     SECURITY_ATTRIBUTES inherit{sizeof inherit, nullptr, TRUE};
     HANDLE output = CreateFileW(out.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_DELETE, &inherit, CREATE_ALWAYS,
@@ -172,24 +180,21 @@ Spawned spawn_shell_job(const std::string& command, const std::filesystem::path&
 
 #else
 
-void kill_group(int pid) {
-    proc::signal_session(pid, SIGTERM);
-    std::thread([pid] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(kill_grace_ms));
-        proc::signal_session(pid, SIGKILL);
-    }).detach();
-}
-
-void kill_group_now(int pid) { proc::signal_session(pid, SIGKILL); }
-
-Spawned spawn_shell_job(const std::string& command, const std::filesystem::path& cwd, const std::filesystem::path& out, const std::filesystem::path& exit_file) {
+Spawned spawn_shell_job(const std::string& command, const std::filesystem::path& cwd, const std::filesystem::path& out, const std::filesystem::path& exit_file, const std::string& mark) {
     Spawned result;
     std::vector<std::string> env_strings;
+    const std::string mark_prefix = std::string(proc::kTreeMarkVariable) + "=";
+    std::string marks = ";";
     for (char** entry = environ; entry != nullptr && *entry != nullptr; ++entry) {
         std::string_view text(*entry);
         if (text.starts_with("ANTHROPIC_API_KEY=")) continue;
+        if (text.starts_with(mark_prefix)) {
+            marks = std::string(text.substr(mark_prefix.size()));
+            continue;
+        }
         env_strings.emplace_back(text);
     }
+    env_strings.push_back(mark_prefix + marks + mark + ";");
     std::vector<char*> envp;
     for (auto& s : env_strings) envp.push_back(s.data());
     envp.push_back(nullptr);
@@ -248,15 +253,21 @@ struct JobTable::Job {
 #if defined(_WIN32)
     HANDLE process = nullptr;
     HANDLE job_object = nullptr;
+#else
+    proc::ProcessTree tree;
 #endif
     std::thread waiter;
     std::thread timer;
 
-    void kill_tree() {
+    std::size_t kill_tree() {
 #if defined(_WIN32)
-        if (job_object != nullptr) TerminateJobObject(job_object, 1);
+        if (job_object == nullptr) return 0;
+        JOBOBJECT_BASIC_ACCOUNTING_INFORMATION accounting{};
+        const bool counted = QueryInformationJobObject(job_object, JobObjectBasicAccountingInformation, &accounting, sizeof accounting, nullptr) != 0;
+        TerminateJobObject(job_object, 1);
+        return counted ? accounting.ActiveProcesses : 0;
 #else
-        kill_group(pid);
+        return proc::stop_process_tree(tree, kill_grace);
 #endif
     }
 };
@@ -338,7 +349,8 @@ json::Value JobTable::start(const std::string& name, const std::string& command,
     std::filesystem::remove(exit_file, ec);
     const double start_wall = wall_ms_now();
     const double spawn_steady = steady_ms();
-    Spawned spawned = spawn_shell_job(command, workspace_, out, exit_file);
+    const std::string mark = exit_file.string() + "@" + std::to_string(static_cast<long long>(start_wall));
+    Spawned spawned = spawn_shell_job(command, workspace_, out, exit_file, mark);
     if (spawned.pid < 0) return failure(spawned.error);
 
     json::Value running;
@@ -379,6 +391,10 @@ json::Value JobTable::start(const std::string& name, const std::string& command,
     job->status.set("state", "running");
     job->status.set("pid", spawned.pid);
     if (const long long start = proc::start_time_of(spawned.pid); start > 0) job->status.set("pidStart", static_cast<double>(start));
+    job->status.set("tree", mark);
+#if !defined(_WIN32)
+    job->tree = tree_of(job->status);
+#endif
     job->status.set("startMono", start_mono);
     job->status.set("startWall", start_wall);
     job->status.set("output", out.string());
@@ -669,27 +685,42 @@ json::Value JobTable::stop(const json::Value& args) {
     const std::string& name = name_value->as_string();
     std::unique_lock lock(mutex_);
     auto found = jobs_.find(job_key(name));
-    if (found == jobs_.end()) return failure("no job named " + name);
-    Job& job = *found->second;
-    if (job.settled) {
+    Job* job = found == jobs_.end() ? nullptr : found->second.get();
+    if (job == nullptr || job->settled) {
         lock.unlock();
         auto status = read_status(name);
+        if (!status) return failure("no job named " + name);
         std::string state;
-        if (status) {
-            if (const json::Value* s = status->find("state"); s != nullptr && s->is_string()) state = s->as_string();
-        }
-        return failure("job " + name + " already ended (" + state + ")");
+        if (const json::Value* s = status->find("state"); s != nullptr && s->is_string()) state = s->as_string();
+        std::size_t left = 0;
+        if (job != nullptr) left = job->kill_tree();
+#if !defined(_WIN32)
+        else if (status->find("tree") != nullptr) left = proc::stop_process_tree(tree_of(*status), kill_grace);
+#endif
+        if (left == 0) return failure("job " + name + " already ended (" + state + ") and left no process running");
+        json::Value event;
+        event.set("job", name);
+        event.set("processes", static_cast<std::uint64_t>(left));
+        log_.append("job-reaped", std::move(event));
+        json::Value reply;
+        reply.set("ok", true);
+        reply.set("state", state);
+        reply.set("processes", static_cast<std::uint64_t>(left));
+        reply.set("output", "job " + name + " had already ended (" + state + "); stopped " + std::to_string(left) + " processes it left running");
+        return reply;
     }
-    job.kill_requested = true;
-    if (!job.kill_reason) job.kill_reason = "cancelled";
-    job.kill_tree();
-    changed_.wait(lock, [&] { return job.settled; });
+    job->kill_requested = true;
+    if (!job->kill_reason) job->kill_reason = "cancelled";
+    lock.unlock();
+    job->kill_tree();
+    lock.lock();
+    changed_.wait(lock, [&] { return job->settled; });
     flush_ended_locked();
     json::Value reply;
     reply.set("ok", true);
     reply.set("state", "killed");
-    reply.set("reason", *job.kill_reason);
-    reply.set("statement", kill_statement(name, *job.kill_reason, 0, lifetime_ms_));
+    reply.set("reason", *job->kill_reason);
+    reply.set("statement", kill_statement(name, *job->kill_reason, 0, lifetime_ms_));
     reply.set("output", "stopped job " + name);
     return reply;
 }
@@ -703,7 +734,9 @@ void JobTable::close(std::string_view reason) {
         if (!job->kill_reason) job->kill_reason = std::string(reason);
         running.push_back(job.get());
     }
+    lock.unlock();
     for (Job* job : running) job->kill_tree();
+    lock.lock();
     changed_.wait(lock, [&] { return std::all_of(running.begin(), running.end(), [](Job* job) { return job->settled; }); });
     flush_ended_locked();
 }
@@ -780,6 +813,7 @@ bool JobTable::adopt_job(const std::string& name, const json::Value& status) {
     job->dir = jobs_dir();
     job->out = output->as_string();
     job->status = status;
+    job->tree = tree_of(status);
     job->start_mono = start_mono->as_number();
     job->start_file_time = std::filesystem::file_time_type::clock::now();
     const auto timeout_ms = static_cast<std::uint64_t>(timeout->as_number());
@@ -849,7 +883,9 @@ void JobTable::stop_orphans() {
 #if defined(_WIN32)
                 proc::run({"taskkill", "/PID", std::to_string(static_cast<long long>(pid->as_number())), "/T", "/F"});
 #else
-                if (is_body || !pid_is_foreign(static_cast<long long>(pid->as_number()), exit_file_of(name).string(), *status)) kill_group_now(static_cast<int>(pid->as_number()));
+                proc::ProcessTree tree = tree_of(*status);
+                if (!is_body && pid_is_foreign(tree.leader, exit_file_of(name).string(), *status)) tree.leader = 0;
+                proc::stop_process_tree(tree, std::chrono::milliseconds(0));
 #endif
             }
         }

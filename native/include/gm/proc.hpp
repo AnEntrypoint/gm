@@ -93,6 +93,16 @@ private:
 void kill_owned(Owner owner);
 #if !defined(_WIN32)
 void signal_session(long long leader, int signal_number);
+
+inline constexpr std::string_view kTreeMarkVariable = "GMNEW_JOB_TREE";
+
+struct ProcessTree {
+    long long leader = 0;
+    long long leader_start = 0;
+    std::string mark;
+};
+
+std::size_t stop_process_tree(const ProcessTree& tree, std::chrono::milliseconds grace);
 #endif
 void reap_ledger(const std::filesystem::path& ledger);
 void reap_ledgers(const std::filesystem::path& dir);

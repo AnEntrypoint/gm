@@ -78,6 +78,7 @@ check-cancel-record 5
 check-run-shell-detach 3
 check-run-shell-shape 2
 check-job-stop-body 1
+check-job-stop-tree 1
 check-installed-stamp 8
 check-update-order 6
 check-update-verify 1
